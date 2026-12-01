@@ -1429,7 +1429,7 @@ class WorkflowIdentityTest(unittest.TestCase):
                 self.assertEqual(self.pinned(caller,latest=latest)[0],base)
         self.assertEqual(self.pinned(caller,latest='{"tag_name":"v0.0.10"}',
                                      changelog='## v0.0.9\n')[0],base+'newest=v0.0.10\n')
-        self.assertEqual(self.pinned(caller.replace('v0.0.9','v0.0.9'),latest='{"tag_name":"v0.1.0"}')[0],base+'newest=v0.1.0\n')
+        self.assertEqual(self.pinned(caller,latest='{"tag_name":"v0.1.0"}')[0],base+'newest=v0.1.0\n')
 
     def test_failed_release_lookup_leaves_the_identity_as_it_was(self):
         uses='    uses: sentimony/github-workflows/.github/workflows/shared-auto-reviewer.yaml@'

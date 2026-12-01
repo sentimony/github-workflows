@@ -1915,6 +1915,7 @@ jobs:
           # resolved to. The review job outputs a commit only for a branch, also one named like a commit.
           workflow_version = os.environ.get('WORKFLOW_VERSION', '')
           workflow_sha = os.environ.get('WORKFLOW_SHA', '') or ref
+          workflow_newest = os.environ.get('WORKFLOW_NEWEST', '')
           # The footer carries no durations: they live in the Actions run and the merged summary.
           # The labels sit in <sub>, the linked versions in <sup>; names, tokens and cost are code spans.
           used = 'Used: '
@@ -1922,7 +1923,7 @@ jobs:
               used += f'<sub>model</sub> `{model} {effort}` · '
           used += ('<sub>skill</sub> `cr-request` '
                    f'<sup>[{version}](https://www.skills.sh/sentimony/agentic-workflow/cr-request)</sup>'
-                   f' · {workflow_used(ref, workflow_version, workflow_sha, os.environ.get('WORKFLOW_NEWEST', ''))}')
+                   f' · {workflow_used(ref, workflow_version, workflow_sha, workflow_newest)}')
           if tokens is not None:
               used += f' · `{tokens}` · `{cost}`'
           evidence = source[opening[0].end():closing[0].start()].strip('\n')

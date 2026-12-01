@@ -14,8 +14,10 @@
    `.github/workflows/tag-versions.yml` creates the annotated tag `vX.Y.Z` for every
    `CHANGELOG.md` version without one, on the first commit of `main` that holds the heading,
    with the deploy key in the `STABLE_DEPLOY_KEY` secret (`GITHUB_TOKEN` cannot push refs to
-   commits that change workflow files; the secret keeps its name); `tests/test_tag_versions.py`
-   runs its step against a local bare origin.
+   commits that change workflow files; the secret keeps its name). Its `release` job then creates
+   the GitHub Release of every version tag without one (notes: the version's `CHANGELOG.md`
+   section at the tagged commit; only that job has `contents: write`).
+   `tests/test_tag_versions.py` runs both steps against a local bare origin and a fake `gh`.
 3. `.github/workflows/ci.yml` - the `validate` job: the unit tests and a pinned actionlint.
    `.github/workflows/cr-request-live-install.yml` runs `tests/test_cr_request_live_install.py` with
    `AUTO_REVIEWER_LIVE=1` (twice a day, on dispatch and on PRs that change the install step):

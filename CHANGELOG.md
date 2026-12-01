@@ -4,6 +4,32 @@ One version covers every workflow in this repository. Each version lists its cha
 per workflow, newest first. Callers pin the full SHA of the commit of a version, which its
 tag `vX.Y.Z` points to.
 
+## v0.0.19 - 2026-12-01
+
+### shared-auto-reviewer
+
+1. A fresh PR no longer shows cancelled Auto Reviewer jobs. The workflow-level concurrency group
+   is per head, and the `workflow_run` run that follows the finished CI cancelled the
+   `pull_request` `opened` run of the same head while its gate or review was still going (jobs
+   `cancelled`, the PR merge box counted them as failing). Now the `workflow_run` run does not
+   cancel: it waits for the run of that head and then ends as skipped when the head is reviewed
+   already (`cancel-in-progress: ${{ github.event_name != 'workflow_run' }}`); every other event
+   keeps cancelling. The gate of an `opened` run whose CI has not finished ends at once as a
+   success with the note `waiting for CI`, and the jobs after it end as skipped.
+2. The prose of a review follows the language of the PR description (before: always English): the
+   majority of the prose when the description mixes languages, then the language of the PR title
+   when the description is empty or has no prose, then English. The prompt carries the rule; the
+   description only selects the language. The frame stays English and parseable: the
+   `Readiness:` line and its three states, the table headers, the verdicts, the severity names,
+   the finding IDs, the section names, the `Used:` footer and the merged summary. The deferral
+   reply and the deferred issue of the completion step are fixed English strings.
+3. The `Used:` footer of a review and the last line of the merged summary name a newer release:
+   `<sup>[v0.0.17](<commit link>) → [v0.0.18](<release link>)</sup>` after the workflow version
+   while the pinned version is older than the Latest release of `sentimony/github-workflows`.
+   A trusted step reads the release with the job token; a failed lookup, a caller without a named
+   version, or an equal or newer pin leaves the footer unchanged. History readers keep the `v0.0.17`
+   and `v0.0.18` footers and read the footer with and without the mark.
+
 ## v0.0.18 - 2026-12-01
 
 ### shared-auto-reviewer

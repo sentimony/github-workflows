@@ -1,4 +1,4 @@
-"""Run the real Tag versions step against a local bare origin."""
+"""Run the real Tag versions and Create releases steps against a local bare origin."""
 import json
 import os
 from pathlib import Path
@@ -21,6 +21,8 @@ class TagVersionsTest(unittest.TestCase):
     def setUpClass(cls):
         cls.workflow = load()
         cls.script = next(s['run'] for s in cls.workflow['jobs']['tag']['steps'] if s.get('name') == 'Tag versions')
+        cls.release_script = next(s['run'] for s in cls.workflow['jobs']['release']['steps']
+                                  if s.get('name') == 'Create releases')
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -53,6 +55,41 @@ class TagVersionsTest(unittest.TestCase):
         self.git('fetch', '-q', 'origin')
         return subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', self.script], cwd=self.clone,
                               env={**self.env, 'CANDIDATE': candidate}, capture_output=True, text=True)
+
+    def create_releases(self, released=(), fail=''):
+        # A fake gh: `api` lists the releases, `release create` records its arguments and notes.
+        root = Path(self.tmp.name)
+        fake = root / 'bin' / 'gh'
+        fake.parent.mkdir(exist_ok=True)
+        fake.write_text('''#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+root = Path(os.environ['FAKE_GH'])
+args = sys.argv[1:]
+if args[0] == 'api':
+    if os.environ.get('FAKE_GH_FAIL') == 'api': sys.exit(1)
+    sys.stdout.write((root / 'released').read_text())
+elif args[:2] == ['release', 'create']:
+    if os.environ.get('FAKE_GH_FAIL') == args[2]: sys.exit(1)
+    notes = Path(args[args.index('--notes-file') + 1]).read_text()
+    with (root / 'created').open('a') as log:
+        log.write(json.dumps({'args': args[2:], 'notes': notes}) + '\\n')
+    with (root / 'released').open('a') as log:
+        log.write(args[2] + '\\n')
+else:
+    sys.exit(2)
+''')
+        fake.chmod(0o755)
+        if not (root / 'released').exists():
+            (root / 'released').write_text(''.join(name + '\n' for name in released))
+        self.git('fetch', '-q', '--tags', 'origin')
+        env = {**self.env, 'PATH': str(fake.parent) + os.pathsep + os.environ['PATH'], 'FAKE_GH': str(root),
+               'FAKE_GH_FAIL': fail, 'GH_REPO': 'owner/repo', 'GH_TOKEN': 'token'}
+        result = subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', self.release_script],
+                                cwd=self.clone, env=env, capture_output=True, text=True)
+        log = root / 'created'
+        result.created = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+        return result
 
     def remote_tags(self):
         out = self.git('ls-remote', '--tags', 'origin', 'refs/tags/v*')
@@ -168,6 +205,84 @@ class TagVersionsTest(unittest.TestCase):
                                             'ssh-key': '${{ secrets.STABLE_DEPLOY_KEY }}'})
         for forbidden in ('--force', ' -f ', 'tag -d', 'tag -f', '--delete', ' :refs/'):
             self.assertNotIn(forbidden, self.script)
+
+    def test_each_new_tag_gets_a_release_with_its_changelog_section(self):
+        self.commit('# Changelog\n\n## v0.0.1 - 2026-11-15\n\n### one\n\n1. First.\n')
+        tip = self.commit('# Changelog\n\nIntro.\n\n## v0.0.10 - 2026-11-17\n\n1. Tenth.\n\n## v0.0.2\n\n'
+                          '### two\n\n1. Second, see `## v0.0.1`.\n\n## v0.0.1 - 2026-11-15\n\n### one\n\n1. First.\n')
+        self.assertEqual(self.tag_versions(tip).returncode, 0)
+        result = self.create_releases()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Ascending versions (v0.0.2 before v0.0.10), and only the highest one is Latest.
+        self.assertEqual([item['args'] for item in result.created], [
+            [name, '--verify-tag', '--title', name, '--notes-file', item['args'][5], '--latest=' + latest]
+            for item, (name, latest) in zip(result.created, [('v0.0.1', 'false'), ('v0.0.2', 'false'),
+                                                             ('v0.0.10', 'true')])])
+        self.assertEqual([item['notes'] for item in result.created],
+                         ['### one\n\n1. First.\n', '### two\n\n1. Second, see `## v0.0.1`.\n\n', '1. Tenth.\n\n'])
+        self.assertIn('release v0.0.10', result.stdout)
+
+    def test_a_released_tag_is_skipped_and_a_rerun_creates_nothing(self):
+        self.commit('## v0.0.1\n\nFirst.\n')
+        tip = self.commit('## v0.0.2\n\nSecond.\n\n## v0.0.1\n\nFirst.\n')
+        self.assertEqual(self.tag_versions(tip).returncode, 0)
+        result = self.create_releases(released=['v0.0.1'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([item['args'][0] for item in result.created], ['v0.0.2'])
+        self.assertEqual(result.created[0]['args'][-1], '--latest=true')
+        rerun = self.create_releases()
+        self.assertEqual(rerun.returncode, 0, rerun.stderr)
+        self.assertEqual(len(rerun.created), 1)
+        self.assertIn('Every version tag has a release', rerun.stdout)
+
+    def test_an_older_version_released_later_is_not_latest(self):
+        self.commit('## v0.0.1\n\nFirst.\n')
+        tip = self.commit('## v0.0.2\n\nSecond.\n\n## v0.0.1\n\nFirst.\n')
+        self.assertEqual(self.tag_versions(tip).returncode, 0)
+        result = self.create_releases(released=['v0.0.2'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([[item['args'][0], item['args'][-1]] for item in result.created],
+                         [['v0.0.1', '--latest=false']])
+
+    def test_tags_without_a_changelog_section_and_other_tags_get_no_release(self):
+        sha = self.commit('## v0.0.2\n\nSecond.\n')
+        self.assertEqual(self.tag_versions(sha).returncode, 0)
+        for name in ('v0.0.1', 'v2.preview', 'backup/1'):
+            self.git('tag', '-a', '-m', name, name, sha)
+        result = self.create_releases()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([item['args'][0] for item in result.created], ['v0.0.2'])
+        self.assertIn('v0.0.1: no section', result.stdout)
+
+    def test_no_tags_and_failures(self):
+        self.commit()
+        result = self.create_releases()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.created, [])
+        tip = self.commit('## v0.0.2\n\nSecond.\n\n## v0.0.1\n\nFirst.\n')
+        self.assertEqual(self.tag_versions(tip).returncode, 0)
+        # A failed listing creates nothing; a failed release does not stop the next one.
+        result = self.create_releases(fail='api')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.created, [])
+        result = self.create_releases(fail='v0.0.1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('::error::Cannot create the release v0.0.1', result.stdout)
+        self.assertEqual([item['args'][0] for item in result.created], ['v0.0.2'])
+
+    def test_only_the_release_job_can_write(self):
+        jobs = self.workflow['jobs']
+        self.assertNotIn('permissions', jobs['tag'])
+        release = jobs['release']
+        self.assertEqual(release['needs'], 'tag')
+        self.assertEqual(release['permissions'], {'contents': 'write'})
+        checkout, create = release['steps']
+        self.assertRegex(checkout['uses'], r'\Aactions/checkout@[0-9a-f]{40}\Z')
+        self.assertEqual(checkout['with'], {'ref': 'main', 'fetch-depth': 0, 'persist-credentials': False})
+        self.assertEqual(create['env'], {'GH_TOKEN': '${{ github.token }}', 'GH_REPO': '${{ github.repository }}'})
+        self.assertNotIn('GH_TOKEN', json.dumps(jobs['tag']))
+        for forbidden in ('--force', ' -f ', 'release delete', 'release edit', 'git push', 'tag -a', 'tag -d'):
+            self.assertNotIn(forbidden, self.release_script)
 
 
 if __name__ == '__main__':

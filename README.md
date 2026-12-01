@@ -121,7 +121,9 @@ Live equivalence requires runs against the referenced callee.
 
 Changes between versions are listed in [CHANGELOG.md](CHANGELOG.md). The `Tag versions`
 workflow creates the annotated tag `vX.Y.Z` for each `CHANGELOG.md` version after a green CI
-run on `main`, on the first commit of `main` that holds the heading; a tag never moves.
+run on `main`, on the first commit of `main` that holds the heading; a tag never moves. It then
+creates the GitHub Release of every version tag that has none, with the version's `CHANGELOG.md`
+section as the notes, and marks the highest version Latest.
 
 This repository's `.github/workflows/auto-reviewer.yaml`, named `Auto Reviewer`,
 pins the previous release the same way, with the `validate` CI job; a PR that changes the
@@ -282,8 +284,10 @@ against this checkout, run:
 python3 scripts/check_shared_auto_reviewer_contract.py --workflow .github/workflows/shared-auto-reviewer.yaml --caller path/to/caller.yaml --required-ci-job validate
 ```
 
-Use `check` for the SoundCloud caller; repeat `--required-ci-job` to require several jobs. The checker needs Ruby 3 or later; set `RUBY` to
-its executable when needed. It reads the callee schema and job permissions. It does not
+Pass the caller's own CI job name instead of `validate` (`check` for the SoundCloud caller, `smoke`,
+`ci`): any name the gate accepts is valid, and it must be among the caller's required jobs.
+Repeat `--required-ci-job` to require several jobs. The checker needs Ruby 3 or later; set `RUBY`
+to its executable when needed. It reads the callee schema and job permissions. It does not
 verify the caller's `uses` target, ref, or pin; verify those separately. It also does not
 contact GitHub, inspect secret expression internals, or verify repository secret
 availability and runtime values.

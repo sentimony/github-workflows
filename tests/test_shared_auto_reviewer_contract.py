@@ -50,6 +50,16 @@ class ContractTest(unittest.TestCase):
         result = self.check()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_any_job_name_the_gate_accepts_is_valid(self):
+        for name in ('smoke', 'ci', 'check', 'Unit tests (3.12)'):
+            with self.subTest(name=name):
+                result = self.check(caller=CALLER.replace('required-ci-job: validate', 'required-ci-job: ' + name),
+                                    expected=name)
+                self.assertEqual(result.returncode, 0, result.stderr)
+        wrong = self.check(caller=CALLER.replace('required-ci-job: validate', 'required-ci-job: smoke'))
+        self.assertNotEqual(wrong.returncode, 0)
+        self.assertIn('incorrect required CI job', wrong.stderr)
+
     def test_new_caller_forms(self):
         token = CALLER.replace('AUTO_REVIEWER_YNGWALD: ${{ secrets.AUTO_REVIEWER_YNGWALD }}',
                                'AUTO_REVIEWER_TOKEN: ${{ secrets.SO_UPSTARS_PR_TOKEN }}')

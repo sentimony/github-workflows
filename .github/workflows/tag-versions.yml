@@ -4,7 +4,7 @@ name: Tag versions
 # yet, on the first commit of main (first-parent history) whose CHANGELOG.md holds the heading.
 # It runs after a green CI run on `main`, so several versions squashed into main between runs
 # (intermediate CI runs cancelled or skipped) are all tagged. An existing tag is never moved or
-# deleted.
+# deleted. The release job then creates the GitHub Release of every version tag that has none.
 on:
   workflow_run:
     workflows: [CI]
@@ -91,3 +91,66 @@ jobs:
           done
           [ "$failed" -eq 0 ] || exit 1
           [ "$created" -gt 0 ] || note "No untagged version up to $candidate"
+
+  # A separate job, so that only the release step holds a token that can write: the tag job pushes
+  # with the deploy key and keeps the read-only token.
+  release:
+    needs: tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Create releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          note() { echo "$1"; echo "$1" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
+          fail() { echo "::error::$1"; exit 1; }
+          work=$(mktemp -d)
+          # Every version tag, oldest version first: releases appear in the order of the versions.
+          git tag -l 'v*' > "$work/all" || fail "Cannot list the tags"
+          grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' "$work/all" | sort -V > "$work/tags" || true
+          [ -s "$work/tags" ] || { note "No version tag"; exit 0; }
+          newest=$(tail -n 1 "$work/tags")
+          # A tag that already has a release is skipped, so a rerun or a manual release changes nothing.
+          gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name' > "$work/released" \
+            || fail "Cannot list the releases"
+          created=0
+          failed=0
+          while read -r version; do
+            if grep -q -x -F "$version" "$work/released"; then
+              continue
+            fi
+            # The notes are the version's section of CHANGELOG.md at the tagged commit.
+            if ! git show "$version^{commit}:CHANGELOG.md" > "$work/changelog" 2>/dev/null; then
+              note "$version: no CHANGELOG.md at the tagged commit, no release"
+              continue
+            fi
+            awk -v heading="## $version" '
+              /^## / { on = ($0 == heading || index($0, heading " - ") == 1); next }
+              on { print }' "$work/changelog" | sed -e '/./,$!d' > "$work/notes"
+            if ! grep -q '[^[:space:]]' "$work/notes"; then
+              note "$version: no section in CHANGELOG.md at the tagged commit, no release"
+              continue
+            fi
+            latest=false
+            [ "$version" != "$newest" ] || latest=true
+            if gh release create "$version" --verify-tag --title "$version" --notes-file "$work/notes" \
+                "--latest=$latest" < /dev/null; then
+              note "release $version"
+              created=$((created + 1))
+            else
+              echo "::error::Cannot create the release $version"
+              failed=1
+            fi
+          done < "$work/tags"
+          [ "$failed" -eq 0 ] || exit 1
+          [ "$created" -gt 0 ] || note "Every version tag has a release"

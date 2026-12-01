@@ -59,7 +59,9 @@ against `.github/workflows/auto-reviewer.yaml` with `--required-ci-job validate`
    `cr-request` skill stays independent of its callers: put caller-specific rules in the
    workflow prompt or the transport contract, not in the skill.
 5. Summaries and the resolver read the whole review history of a PR, so keep parsing and
-   tests for earlier footers, severity badges and readiness forms when the format changes.
+   tests for earlier footers, severity badges and readiness forms when the format changes. The
+   `Used:` footer may carry a newer-release mark after the workflow version (v0.0.19): every
+   footer reader accepts it and the forms without it.
 6. Native Claude Code installation uses the moving `latest` channel at the owner's
    explicit request. Trusting the official remote installer and latest CLI is an
    accepted trade-off, not a defect for review: updates must be available without

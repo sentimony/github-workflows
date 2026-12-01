@@ -50,6 +50,35 @@ Important, Minor, Fixed, Rejected, Deferred, Undetermined) go to the job log and
 of the run that builds it. Both summary jobs need `actions: read`, which the callers below already
 grant.
 
+When a newer release of this repository exists than the version that runs, the workflow part of the
+footer (and of the merged summary's `Used:` line) shows it after the version, linked to the release:
+`<sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.17](<commit link>) → [v0.0.18](https://github.com/sentimony/github-workflows/releases/tag/v0.0.18)</sup>`.
+The newest version is the Latest release of `sentimony/github-workflows`, read by a trusted step with
+the job token (a public repository: no new permission or secret) in every run until the pin is
+bumped. The mark does not promise that the next review of the PR runs the new version: a
+`workflow_run` run takes the caller from the default branch, so a pin bumped in a PR reaches it only
+after the merge. A caller pinned to a commit without a version comment gets no mark. A failed lookup
+(network, rate limit, bad response; the call is cut at 10 seconds) leaves the footer as it is and
+never fails or delays the review.
+
+The prose of a review (the readiness reason, the sentences in Details, finding titles and bodies,
+inline comments) is written in the language of the PR description: the language of the majority of
+its prose when it mixes languages, then the language of the PR title when the description is empty
+or has no prose (a template, a link, a list of commits), then English. The model chooses the
+language by a rule in the prompt; the description is untrusted data that only selects it. The frame
+the workflow parses stays English: the `Readiness:` line and its three states, the table headers and
+verdicts (`PASS`, `FINDINGS`, `UNASSESSED`), the severity names, the finding IDs, the section names,
+the `Used:` footer and the merged summary. The texts that trusted steps render (the deferral reply
+and the deferred issue the completion step creates) are fixed English strings, whatever the review's
+language. The `cr-request` skill has no matching rule.
+
+The CI-finished run and the PR-opened run of the same head do not cancel each other: the
+`workflow_run` run waits for a still-running run of that head and then ends as skipped when the head
+is reviewed already. A gate that meets a CI run that has not finished ends at once as a success with
+the note `waiting for CI`; the jobs after it end as skipped, so a fresh PR shows no cancelled or
+failing Auto Reviewer jobs. Any other event (a review request, a new head) still replaces a running
+review of the same head.
+
 The workflow version reads `vX.Y.Z`, linked to the commit that ran. For a caller pinned to a
 commit it is the comment of the caller's `uses:` line, which counts only when the newest
 `CHANGELOG.md` heading at that commit names the same version; without the comment, or on a

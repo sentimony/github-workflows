@@ -32,6 +32,18 @@ only when the newest `CHANGELOG.md` heading at the pinned commit names the same 
 and points to the pinned commit. For a caller on a branch the link reads the newest
 `CHANGELOG.md` heading at the commit the branch resolved to (`job.workflow_sha`) and points to
 that commit. A tag, a missing comment, a mismatch and a failed read keep the ref as the link text.
+While the pinned version is older than the Latest release of `sentimony/github-workflows`, the
+workflow part carries a mark inside the superscript, rendered by the trusted identity step (output
+`newest`, passed to publish and the summary jobs as `WORKFLOW_NEWEST`):
+`<sup>[v0.0.17](<commit link>) → [v0.0.18](https://github.com/sentimony/github-workflows/releases/tag/v0.0.18)</sup>`.
+The step reads `GET repos/sentimony/github-workflows/releases/latest` with the job token, cut at 10
+seconds; a failed call, a bad response, a tag that is no `vX.Y.Z`, an equal or older release, and a
+caller without a named version all leave the footer without the mark and never fail the step. The
+mark is not part of the draft, the ledger or any parsed field. Every reader of the footer
+(`used_markup_usage_re` in the history and summary readers) accepts the footer with and without it.
+The prose of the draft follows the language of the PR description (the prompt names the rule and the
+fallbacks: the PR title, then English); the lines parsed by the workflow stay English. The texts of
+the completion step (the deferral reply and the deferred issue) are fixed English strings.
 History readers accept every earlier Used footer (the plain v0.0.17 footer, `ci`/`model`
 durations, superscript versions, the released split, combined and skill-only footers). The ledger marker and schema remain
 unchanged.

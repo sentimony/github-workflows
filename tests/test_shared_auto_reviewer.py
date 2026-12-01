@@ -356,12 +356,14 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(json.loads(marker)['duration_seconds'],63)
         self.assertIn('Reviewed with: `cr-request` `v0.0.11` skill',body)
 
-    def test_v0_0_17_footer_keeps_the_ledger_and_has_no_duration(self):
-        result,trace,body=self.run_ledger(signature=USED_EXAMPLE)
-        self.assertEqual(result.returncode,0,result.stderr)
-        marker=body.split('<!-- claude-review-ledger:v1 ',1)[1].split(' -->',1)[0]
-        self.assertIsNone(json.loads(marker)['duration_seconds'])
-        self.assertLess(body.index('<!-- claude-review-ledger:v1 '),body.index(USED_EXAMPLE))
+    def test_footers_without_durations_keep_the_ledger_and_have_no_duration(self):
+        for footer in (USED_EXAMPLE,USED_V0_0_17_EXAMPLE):
+            with self.subTest(footer=footer):
+                result,trace,body=self.run_ledger(signature=footer)
+                self.assertEqual(result.returncode,0,result.stderr)
+                marker=body.split('<!-- claude-review-ledger:v1 ',1)[1].split(' -->',1)[0]
+                self.assertIsNone(json.loads(marker)['duration_seconds'])
+                self.assertLess(body.index('<!-- claude-review-ledger:v1 '),body.index(footer))
 
     def test_shared_workflow_footer_keeps_ledger_and_duration(self):
         for name in ('auto-reviewer.yaml','auto-reviewer-shared.yaml'):
@@ -657,7 +659,11 @@ class ResolverRunTest(unittest.TestCase):
         self.completion_keeps_public_form('Readiness: **Ready with fixes**','Readiness: **Ready**')
 
     def test_completion_updates_the_bold_readiness_line_of_v0_0_17(self):
-        self.completion_keeps_public_form('**Readiness: Ready with fixes**','**Readiness: Ready**',USED_EXAMPLE)
+        self.completion_keeps_public_form('**Readiness: Ready with fixes**','**Readiness: Ready**',USED_V0_0_17_EXAMPLE)
+
+    def test_completion_updates_the_marked_readiness_line_and_its_mark(self):
+        self.completion_keeps_public_form('Readiness: **Ready with fixes** '+FIXES_MARK,'Readiness: **Ready** '+READY_MARK,USED_EXAMPLE)
+        self.assertNotIn('orange',self.state()['body'])
 
     def test_completion_updates_the_readiness_heading(self):
         self.completion_keeps_public_form('## Readiness: Ready with fixes','## Readiness: Ready')
@@ -1000,8 +1006,14 @@ class PublicationFailureTest(unittest.TestCase):
 
 
 USED_OLD_EXAMPLE = 'Used: `cr-request` <sup>[0.0.16](https://www.skills.sh/sentimony/agentic-workflow/cr-request)</sup> · `auto-reviewer-shared` <sup>[0.0.4](https://github.com/sentimony/github-workflows)</sup> · `claude-sonnet-5-5 medium` · `0 min 49 sec` · `202,629 tokens` · `$0.1634`'
+# The v0.0.18 footer: no durations, labels in <sub>, linked versions in <sup>, tokens and cost as code spans.
+USED_EXAMPLE = ('Used: <sub>model</sub> `claude-sonnet-5-5 medium` · <sub>skill</sub> `cr-request` <sup>[0.0.16](https://www.skills.sh/sentimony/agentic-workflow/cr-request)</sup>'
+                ' · <sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.4](https://github.com/sentimony/github-workflows)</sup> · `202,629 tokens` · `$0.1634`')
+READY_MARK = r'$\color{green}✓$'
+FIXES_MARK = r'$\color{orange}✓$'
+NOT_READY_MARK = r'$\color{red}✗$'
 # The v0.0.17 footer: no durations, plain versions, tokens and cost without code spans.
-USED_EXAMPLE = ('Used: model `claude-sonnet-5-5 medium` · skill `cr-request` [0.0.16](https://www.skills.sh/sentimony/agentic-workflow/cr-request)'
+USED_V0_0_17_EXAMPLE = ('Used: model `claude-sonnet-5-5 medium` · skill `cr-request` [0.0.16](https://www.skills.sh/sentimony/agentic-workflow/cr-request)'
                 ' · workflow `shared-auto-reviewer` [v0.0.4](https://github.com/sentimony/github-workflows) · 202,629 tokens · $0.1634')
 
 
@@ -1045,7 +1057,7 @@ class PublicPresentationTest(unittest.TestCase):
     def test_exact_requested_published_layout(self):
         result,body,marker,table=self.render()
         self.assertEqual(result.returncode,0,result.stderr)
-        expected=marker+'\n\n**Readiness: Ready**\n\n'+table+'\n\n<details><summary>Details</summary>\n\nFull evidence.\n\n</details>\n\n'+USED_EXAMPLE+'\n'
+        expected=marker+'\n\nReadiness: **Ready** '+READY_MARK+'\n\n'+table+'\n\n<details><summary>Details</summary>\n\nFull evidence.\n\n</details>\n\n'+USED_EXAMPLE+'\n'
         self.assertEqual(body,expected)
         self.assertNotIn('Next step:',body)
         self.assertNotIn('Reviewed with:',body)
@@ -1056,7 +1068,7 @@ class PublicPresentationTest(unittest.TestCase):
         self.assertIn('ready_to_post=true\n',result.outputs)
         self.assertIn('signature='+USED_EXAMPLE+'\n',result.outputs)
         self.assertIn('summary=Critical 0, Important 0, Minor 0; Ready\n',result.outputs)
-        self.assertTrue(body.startswith(marker+'\n\n**Readiness: Ready**\n'))
+        self.assertTrue(body.startswith(marker+'\n\nReadiness: **Ready** '+READY_MARK+'\n'))
 
     def test_nested_details_are_rejected_before_publication(self):
         result,body,_,_=self.render(details='<details><summary>Details</summary>\n<details><summary>Other</summary>')
@@ -1095,11 +1107,12 @@ class PublicPresentationTest(unittest.TestCase):
                 self.assertIn('outside Details',result.stderr)
 
     def test_other_readiness_values_and_legacy_footer_order(self):
-        for readiness in ('Ready with fixes','Not ready'):
+        for readiness,mark in (('Ready with fixes',FIXES_MARK),('Not ready',NOT_READY_MARK)):
             with self.subTest(readiness=readiness):
                 result,body,_,_=self.render(readiness=readiness,reversed_footer=True)
                 self.assertEqual(result.returncode,0,result.stderr)
-                self.assertIn('\n**Readiness: '+readiness+'**\n',body)
+                self.assertIn('\nReadiness: **'+readiness+'** '+mark+'\n',body)
+                self.assertNotIn('**Readiness',body)
                 self.assertNotIn('Next step:',body)
                 self.assertTrue(body.rstrip().endswith(USED_EXAMPLE))
 
@@ -1109,37 +1122,38 @@ class PublicPresentationTest(unittest.TestCase):
                 result,body,_,_=self.render(ref=ref,usage=False)
                 self.assertEqual(result.returncode,0,result.stderr)
                 self.assertEqual(body.rstrip().splitlines()[-1],
-                                 'Used: skill `cr-request` [0.0.16](https://www.skills.sh/sentimony/agentic-workflow/cr-request)'
-                                 ' · workflow `shared-auto-reviewer` ['+ref+'](https://github.com/sentimony/github-workflows)')
+                                 'Used: <sub>skill</sub> `cr-request` <sup>[0.0.16](https://www.skills.sh/sentimony/agentic-workflow/cr-request)</sup>'
+                                 ' · <sub>workflow</sub> `shared-auto-reviewer` <sup>['+ref+'](https://github.com/sentimony/github-workflows)</sup>')
                 self.assertNotIn('tokens',body)
                 self.assertNotIn('Next step:',body)
 
     def test_pinned_commit_shows_the_caller_version(self):
         sha='ab928503b0e21a3e98f7ba34ee9eeb22066cfca8'
-        pinned='workflow `shared-auto-reviewer` [v0.0.9](https://github.com/sentimony/github-workflows/commit/'+sha+')'
+        pinned='<sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.9](https://github.com/sentimony/github-workflows/commit/'+sha+')</sup>'
         for full in (False, True):
             with self.subTest(full=full):
                 result,body,_,_=self.render(ref=sha,workflow_version='v0.0.9',full=full)
                 self.assertEqual(result.returncode,0,result.stderr)
-                self.assertIn(' · '+pinned+' · 202,629 tokens',body)
+                self.assertIn(' · '+pinned+' · `202,629 tokens`',body)
                 self.assertNotIn('['+sha+']',body)
         # The version needs a commit pin and the vX.Y.Z form; anything else keeps the ref.
         for ref,version in ((sha,''),(sha,'0.0.9'),(sha,'v0.0.9](x'),('v0.0.4','v0.0.9'),('main','v0.0.9')):
             with self.subTest(ref=ref,version=version):
                 result,body,_,_=self.render(ref=ref,workflow_version=version)
                 self.assertEqual(result.returncode,0,result.stderr)
-                self.assertIn('workflow `shared-auto-reviewer` ['+ref+'](https://github.com/sentimony/github-workflows) ·',body)
+                self.assertIn('<sub>workflow</sub> `shared-auto-reviewer` <sup>['+ref+'](https://github.com/sentimony/github-workflows)</sup> ·',body)
                 self.assertNotIn('[v0.0.9]',body)
 
-    def test_used_footer_has_no_durations_and_no_markup_around_values(self):
+    def test_used_footer_has_no_durations_and_marks_up_labels_versions_and_values(self):
         result,body,_,_=self.render()
         self.assertEqual(result.returncode,0,result.stderr)
         used=body.rstrip().splitlines()[-1]
         self.assertEqual(used,USED_EXAMPLE)
-        for forbidden in ('min','sec','<sup>','ci `','model `claude-sonnet-5-5 medium` ·` ·'):
+        for forbidden in (' min ',' sec','ci `'):
             self.assertNotIn(forbidden,used)
-        self.assertNotIn('`202,629 tokens`',used)
-        self.assertNotIn('`$0.1634`',used)
+        for expected in ('<sub>model</sub> `claude-sonnet-5-5 medium`','<sub>skill</sub> `cr-request` <sup>[0.0.16](',
+                         '<sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.4](',' · `202,629 tokens` · `$0.1634`'):
+            self.assertIn(expected,used)
 
     def test_no_headings_anywhere_in_the_public_body(self):
         evidence=('#### Findings\n\nText.\n\n## Target\n\n### **Axis verdicts** ###\n\nSetext title\n-----\n\nOther\n=====\n\n'
@@ -1151,15 +1165,15 @@ class PublicPresentationTest(unittest.TestCase):
         # Only the Markdown headings go: a `#` inside code and a hashtag are text.
         self.assertEqual([l for l in body.splitlines() if l.startswith('#')],['# a comment in code','#hashtag stays'])
         for expected in ('\n**Findings**\n','\n**Target**\n','\n**Axis verdicts**\n','\n**Setext title**\n','\n**Other**\n',
-                         '\n# a comment in code\n','\n    # indented code\n','\n#hashtag stays\n','\n**Readiness: Ready**\n'):
+                         '\n# a comment in code\n','\n    # indented code\n','\n#hashtag stays\n','\nReadiness: **Ready** '+READY_MARK+'\n'):
             self.assertIn(expected,body)
 
     def test_branch_shows_the_version_of_the_commit_it_resolved_to(self):
         sha='ab928503b0e21a3e98f7ba34ee9eeb22066cfca8'
-        shown='workflow `shared-auto-reviewer` [v0.0.15](https://github.com/sentimony/github-workflows/commit/'+sha+')'
+        shown='<sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.15](https://github.com/sentimony/github-workflows/commit/'+sha+')</sup>'
         result,body,_,_=self.render(ref='stable',workflow_version='v0.0.15',workflow_sha=sha)
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn(' · '+shown+' · 202,629 tokens',body)
+        self.assertIn(' · '+shown+' · `202,629 tokens`',body)
         self.assertNotIn('[stable]',body)
         # Without a full commit SHA or a vX.Y.Z version the branch name stays.
         for version,commit in (('v0.0.15',''),('v0.0.15',sha[:12]),('v0.0.15',sha+')](x'),('',sha),('0.0.15',sha)):
@@ -2202,7 +2216,7 @@ class SummaryRunTest(unittest.TestCase):
             root=Path(tmp)
             os.symlink(ROOT/'tests/fixtures/shared-auto-reviewer/gh_summary',root/'gh')
             (root/'state.json').write_text(json.dumps(state))
-            env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'], 'FIXTURE_DIR':str(root),'REPO':'owner/repo','NUMBER':'42','REVIEWER':'so-upstars','GH_TOKEN':'token',**SUMMARY_IDENTITY_ENV,**(identity or {})}
+            env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'], 'FIXTURE_DIR':str(root),'REPO':'owner/repo','NUMBER':'42','REVIEWER':'so-upstars','GH_TOKEN':'token',**SUMMARY_IDENTITY_ENV,'GITHUB_STEP_SUMMARY':str(root/'step-summary'),**(identity or {})}
             def invoke(name):
                 return subprocess.run(['bash','-eo','pipefail','-c',step(name)],cwd=root,env=env,capture_output=True,text=True)
             gather=invoke('Gather merged review summary')
@@ -2212,7 +2226,13 @@ class SummaryRunTest(unittest.TestCase):
             if repeat:
                 self.assertEqual(invoke('Gather merged review summary').returncode,0)
                 self.assertEqual(invoke('Publish merged review summary').returncode,0)
+            # The counts of the last gathering: the job log and the step summary hold them, the comment does not.
+            self.step_summary=(root/'step-summary').read_text() if (root/'step-summary').exists() else ''
+            self.gather_log=gather.stdout
             return json.loads((root/'state.json').read_text()), [json.loads(x) for x in (root/'trace.jsonl').read_text().splitlines()]
+
+    def counts(self, name):
+        return summary_table(self.step_summary.rstrip().rsplit('\n\n',1)[-1],'Critical')[0][name]
 
     @staticmethod
     def review(ident=101, duration=20):
@@ -2230,7 +2250,13 @@ class SummaryRunTest(unittest.TestCase):
         second=self.with_signature(self.review(102,51),prefix+'0 min 51 sec · `claude-sonnet-5-5 medium` · 212,265 tokens · $0.2264')
         state,_=self.run_summary({'reviews':[first,second]})
         body=state['comments'][0]['body']
-        self.assertIn('| Critical | Important | Minor | Fixed | Rejected | Deferred | Undetermined |',body)
+        # The counts table left the comment: the step summary and the job log of the run keep it.
+        header='| Critical | Important | Minor | Fixed | Rejected | Deferred | Undetermined |'
+        self.assertNotIn(header,body)
+        self.assertNotIn('Review cycle summary',body)
+        for kept in (self.step_summary,self.gather_log):
+            self.assertIn('**Review cycle summary**\n\n'+header+'\n',kept)
+        self.assertEqual(self.counts('Important'),'2 + unknown')
         self.assertNotIn('| Reviews |',body)
         self.assertNotIn('| Findings |',body)
         self.assertNotIn('| Duration total |',body)
@@ -2238,12 +2264,11 @@ class SummaryRunTest(unittest.TestCase):
         self.assertNotIn('| Measured |',body)
         self.assertEqual([line for line in body.splitlines() if line.startswith('#')],[])
         lines=body.splitlines()
-        self.assertEqual(lines[:2],['<!-- claude-review summary -->','**Review cycle summary**'])
-        self.assertIn('**Review usage**',lines)
+        self.assertEqual(lines[:2],['<!-- claude-review summary -->','**Review usage**'])
         self.assertIn('| Review | Model | Run time | Tokens | Cost |',body)
-        self.assertIn('| 1 | `claude-sonnet-5-5 medium` | `39 sec` | `132,478` | `$0.15` |',body)
-        self.assertIn('| 2 | `claude-sonnet-5-5 medium` | `51 sec` | `212,265` | `$0.23` |',body)
-        self.assertIn('| **Total** | | `90 sec` | `344,743` | `$0.37` |',body)
+        self.assertIn('| 1 | `claude-sonnet-5-5 medium` | `0 min 39 sec` | `132,478` | `$0.15` |',body)
+        self.assertIn('| 2 | `claude-sonnet-5-5 medium` | `0 min 51 sec` | `212,265` | `$0.23` |',body)
+        self.assertIn('| **Total** | | `1 min 30 sec` | `344,743` | `$0.37` |',body)
 
     def test_approved_summary_keeps_missing_duration_aligned_with_its_review(self):
         first=self.review(101,None)
@@ -2252,9 +2277,9 @@ class SummaryRunTest(unittest.TestCase):
         state,_=self.run_summary({'reviews':[first,second,self.review(103,7)]})
         body=state['comments'][0]['body']
         self.assertIn('| 1 | unknown | unknown | unknown | unknown |',body)
-        self.assertIn('| 2 | `claude-sonnet-5-5 medium` | `0 sec` | `0` | `$0.00` |',body)
-        self.assertIn('| **Total** | | `7 sec` | `0` | `$0.00` |',body)
-        self.assertIn('| 3 | unknown | `7 sec` | unknown | unknown |',body)
+        self.assertIn('| 2 | `claude-sonnet-5-5 medium` | `0 min 0 sec` | `0` | `$0.00` |',body)
+        self.assertIn('| **Total** | | `0 min 7 sec` | `0` | `$0.00` |',body)
+        self.assertIn('| 3 | unknown | `0 min 7 sec` | unknown | unknown |',body)
 
     def test_split_code_footer_and_older_formats_share_summary(self):
         split='Reviewed with: `auto-reviewer.yaml` `1a0e98e59aa772bb4c0b77d2dc4d2f9c6110e04e` workflow · `cr-request` `v0.0.16` skill · In `0 min 55 sec` · `claude-sonnet-5-5` `medium` · `289,723 tokens` · `$0.3138`'
@@ -2293,20 +2318,20 @@ class SummaryRunTest(unittest.TestCase):
         self.assertIn('| **Total** | | unknown | `202,629` | `$0.16` |',body)
 
     def test_new_footer_feeds_summary_usage_and_run_time_comes_from_the_run(self):
-        # The v0.0.17 footer carries no duration: the Run time column reads the ledger's run through the API.
+        # The v0.0.17 and v0.0.18 footers carry no duration: the Run time column reads the ledger's run through the API.
         bare='Used: skill `cr-request` [0.0.16](https://www.skills.sh/sentimony/agentic-workflow/cr-request) · workflow `shared-auto-reviewer` [v0.0.17](https://github.com/sentimony/github-workflows)'
         first=self.with_signature(self.review(101,None),USED_EXAMPLE)
-        second=self.with_signature(self.review(102,None),USED_EXAMPLE.replace('202,629','100').replace('$0.1634','$0.2000'))
+        second=self.with_signature(self.review(102,None),USED_V0_0_17_EXAMPLE.replace('202,629','100').replace('$0.1634','$0.2000'))
         third=self.with_signature(self.review(103,None),bare)
         runs={'200':{'status':'completed','run_started_at':'2026-11-10T00:00:00Z','updated_at':'2026-11-10T00:05:51Z'}}
         for review in (first,second,third): review['body']=review['body'].replace('"run_id": 200','"run_id": 200')
         state,_=self.run_summary({'reviews':[first,second,third],'runs':runs})
         body=state['comments'][0]['body']
         self.assertIn('| Review | Model | Run time | Tokens | Cost |',body)
-        self.assertIn('| 1 | `claude-sonnet-5-5 medium` | `351 sec` | `202,629` | `$0.16` |',body)
-        self.assertIn('| 2 | `claude-sonnet-5-5 medium` | `351 sec` | `100` | `$0.20` |',body)
-        self.assertIn('| 3 | unknown | `351 sec` | unknown | unknown |',body)
-        self.assertIn('| **Total** | | `1053 sec` | `202,729` | `$0.36` |',body)
+        self.assertIn('| 1 | `claude-sonnet-5-5 medium` | `5 min 51 sec` | `202,629` | `$0.16` |',body)
+        self.assertIn('| 2 | `claude-sonnet-5-5 medium` | `5 min 51 sec` | `100` | `$0.20` |',body)
+        self.assertIn('| 3 | unknown | `5 min 51 sec` | unknown | unknown |',body)
+        self.assertIn('| **Total** | | `17 min 33 sec` | `202,729` | `$0.36` |',body)
 
     def test_run_time_of_a_running_round_counts_to_now_and_a_missing_run_is_unknown(self):
         import datetime
@@ -2317,19 +2342,20 @@ class SummaryRunTest(unittest.TestCase):
         second['body']=second['body'].replace('"run_id": 200','"run_id": 300')
         state,_=self.run_summary({'reviews':[first,second],'runs':{'200':running}})
         rows=summary_table(state['comments'][0]['body'],'Review')
-        seconds=int(rows[0]['Run time'].split()[0])
-        self.assertIn(seconds,range(125,140))
+        minutes,_,seconds,_=rows[0]['Run time'].split()
+        self.assertEqual(minutes,'2')
+        self.assertIn(int(seconds),range(5,20))
         self.assertEqual(rows[1]['Run time'],'unknown')
-        self.assertEqual(rows[2]['Run time'],str(seconds)+' sec')
+        self.assertEqual(rows[2]['Run time'],rows[0]['Run time'])
 
     def test_summary_ends_with_the_used_line_and_has_no_headings(self):
         review=self.with_signature(self.review(101,20),USED_EXAMPLE)
         state,_=self.run_summary({'reviews':[review]},identity={'WORKFLOW_VERSION':'v0.0.17','WORKFLOW_SHA':'d'*40,'WORKFLOW_REF_NAME':'d'*40})
         body=state['comments'][0]['body']
-        self.assertEqual(body.rstrip().splitlines()[-1],'Used: workflow `shared-auto-reviewer` [v0.0.17](https://github.com/sentimony/github-workflows/commit/'+'d'*40+')')
+        self.assertEqual(body.rstrip().splitlines()[-1],'Used: <sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.17](https://github.com/sentimony/github-workflows/commit/'+'d'*40+')</sup>')
         self.assertFalse([l for l in body.splitlines() if l.startswith('#')])
-        self.assertIn('| 1 | `claude-sonnet-5-5 medium` | `20 sec` | `202,629` | `$0.16` |',body)
-        self.assertIn('| **Total** | | `20 sec` | `202,629` | `$0.16` |',body)
+        self.assertIn('| 1 | `claude-sonnet-5-5 medium` | `0 min 20 sec` | `202,629` | `$0.16` |',body)
+        self.assertIn('| **Total** | | `0 min 20 sec` | `202,629` | `$0.16` |',body)
 
     def test_pinned_commit_used_footer_feeds_summary_usage(self):
         pinned=USED_OLD_EXAMPLE.replace('[0.0.4](https://github.com/sentimony/github-workflows)',
@@ -2349,13 +2375,13 @@ class SummaryRunTest(unittest.TestCase):
         old=self.with_signature(self.review(103),base)
         state,_=self.run_summary({'reviews':[first,second,old]})
         body=state['comments'][0]['body']
-        self.assertEqual(summary_result(body,'Critical'),'0 + unknown')
-        self.assertEqual(summary_result(body,'Important'),'3 + unknown')
-        self.assertEqual(summary_result(body,'Minor'),'0 + unknown')
-        self.assertIn('| 1 | `claude-sonnet-5-5 medium` | `20 sec` | `1,000` | `$0.25` |',body)
-        self.assertIn('| 2 | `claude-opus-5-5 high` | `20 sec` | `2,500` | `$1.00` |',body)
-        self.assertIn('| 3 | unknown | `20 sec` | unknown | unknown |',body)
-        self.assertIn('| **Total** | | `60 sec` | `3,500` | `$1.25` |',body)
+        self.assertEqual(self.counts('Critical'),'0 + unknown')
+        self.assertEqual(self.counts('Important'),'3 + unknown')
+        self.assertEqual(self.counts('Minor'),'0 + unknown')
+        self.assertIn('| 1 | `claude-sonnet-5-5 medium` | `0 min 20 sec` | `1,000` | `$0.25` |',body)
+        self.assertIn('| 2 | `claude-opus-5-5 high` | `0 min 20 sec` | `2,500` | `$1.00` |',body)
+        self.assertIn('| 3 | unknown | `0 min 20 sec` | unknown | unknown |',body)
+        self.assertIn('| **Total** | | `1 min 0 sec` | `3,500` | `$1.25` |',body)
 
     def test_summary_reads_new_footer_and_legacy_usage_together(self):
         modern='Reviewed with: `auto-reviewer.yaml@v0.0.3` workflow · `cr-request@v0.0.16` skill · In 0 min 39 sec · `claude-sonnet-5-5 medium` · 132,478 tokens · $0.1452'
@@ -2365,14 +2391,14 @@ class SummaryRunTest(unittest.TestCase):
         state,_=self.run_summary({'reviews':[first,second]})
         body=state['comments'][0]['body']
         self.assertIn('| 1 | `claude-sonnet-5-5 medium` | unknown | `132,478` | `$0.15` |',body)
-        self.assertIn('| **Total** | | `20 sec` | `133,478` | `$0.40` |',body)
-        self.assertEqual(summary_usage(body,'Total','Run time'),'20 sec')
+        self.assertIn('| **Total** | | `0 min 20 sec` | `133,478` | `$0.40` |',body)
+        self.assertEqual(summary_usage(body,'Total','Run time'),'0 min 20 sec')
 
     def test_summary_without_recorded_usage_is_unknown(self):
         state,_=self.run_summary({'reviews':[self.review()]})
         body=state['comments'][0]['body']
-        self.assertIn('| 1 | unknown | `20 sec` | unknown | unknown |',body)
-        self.assertIn('| **Total** | | `20 sec` | unknown | unknown |',body)
+        self.assertIn('| 1 | unknown | `0 min 20 sec` | unknown | unknown |',body)
+        self.assertIn('| **Total** | | `0 min 20 sec` | unknown | unknown |',body)
 
     def test_no_reviews_and_legacy_duration(self):
         state,trace=self.run_summary({'reviews':[]})
@@ -2382,7 +2408,7 @@ class SummaryRunTest(unittest.TestCase):
         self.assertEqual(len(state['comments']),1)
         body=state['comments'][0]['body']
         for severity in ('Critical','Important','Minor'):
-            self.assertEqual(summary_result(body,severity),'0 + unknown')
+            self.assertEqual(self.counts(severity),'0 + unknown')
         self.assertEqual(summary_usage(body,'Total','Run time'),'unknown')
         self.assertEqual(sum(x['method']=='POST' and '/issues/42/comments' in x['endpoint'] for x in trace),1)
 
@@ -2394,8 +2420,8 @@ class SummaryRunTest(unittest.TestCase):
         fake={'id':88,'user':{'login':'mallory'},'body':'<!-- claude-review summary -->'}
         state,_=self.run_summary({'reviews':[review], 'threads':[thread], 'comments':[fake]},repeat=True)
         self.assertEqual(len(state['comments']),2)
-        self.assertEqual(summary_result(state['comments'][1]['body'],'Rejected'),'1')
-        self.assertEqual(summary_usage(state['comments'][1]['body'],'Total','Run time'),'20 sec')
+        self.assertEqual(self.counts('Rejected'),'1')
+        self.assertEqual(summary_usage(state['comments'][1]['body'],'Total','Run time'),'0 min 20 sec')
 
     def test_paginated_reviews_and_unknown_duration(self):
         reviews=[{'id':n,'user':{'login':'so-upstars'},'body':'legacy'} for n in range(1,102)]
@@ -2410,8 +2436,8 @@ class SummaryRunTest(unittest.TestCase):
         state,_=self.run_summary({'reviews':[review]})
         body=state['comments'][0]['body']
         for severity in ('Critical','Important','Minor'):
-            self.assertEqual(summary_result(body,severity),'0 + unknown')
-        self.assertEqual(summary_result(body,'Rejected'),'0 + unknown')
+            self.assertEqual(self.counts(severity),'0 + unknown')
+        self.assertEqual(self.counts('Rejected'),'0 + unknown')
         self.assertEqual(summary_usage(body,'1','Run time'),'unknown')
 
     def test_later_explicit_disposition_wins(self):
@@ -2421,7 +2447,7 @@ class SummaryRunTest(unittest.TestCase):
         def c(i,body,stamp,author='alice',review=None): return {'databaseId':i,'author':{'login':author},'authorAssociation':'MEMBER','body':body,'updatedAt':stamp,'pullRequestReview':review}
         thread={'id':'t','path':'a.py','isResolved':False,'comments':[c(1,'**Important** R1-F1 - finding','2026-10-30T00:00:00Z','so-upstars',{'databaseId':101}),c(2,marker('REJECT'),'2026-10-30T00:00:01Z'),c(3,marker('ACCEPT'),'2026-10-30T00:00:02Z')]}
         state,_=self.run_summary({'reviews':[review],'threads':[thread]})
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Rejected'),'0')
+        self.assertEqual(self.counts('Rejected'),'0')
 
     def test_declined_defer_does_not_erase_reject_or_duplicate_finding(self):
         origin=self.review()
@@ -2435,11 +2461,11 @@ class SummaryRunTest(unittest.TestCase):
         thread={'id':'t','path':'a.py','isResolved':False,'comments':[c(1,'so-upstars','**Important** R1-F1 - finding',{'databaseId':101}),c(2,'alice','<!-- cr-received-disposition:v1 '+json.dumps(marker)+' -->',None)]}
         state,_=self.run_summary({'reviews':[origin,carry],'threads':[thread]})
         body=state['comments'][0]['body']
-        self.assertEqual(sum(int(summary_result(body,k).split()[0]) for k in ('Critical','Important','Minor')),1)
-        self.assertEqual(summary_result(body,'Important'),'1')
-        self.assertEqual(summary_result(body,'Undetermined'),'0')
-        self.assertEqual(summary_result(body,'Rejected'),'1')
-        self.assertEqual(summary_usage(body,'Total','Run time'),'60 sec')
+        self.assertEqual(sum(int(self.counts(k).split()[0]) for k in ('Critical','Important','Minor')),1)
+        self.assertEqual(self.counts('Important'),'1')
+        self.assertEqual(self.counts('Undetermined'),'0')
+        self.assertEqual(self.counts('Rejected'),'1')
+        self.assertEqual(summary_usage(body,'Total','Run time'),'1 min 0 sec')
 
     def defer_fixture(self):
         origin=self.review()
@@ -2463,10 +2489,10 @@ class SummaryRunTest(unittest.TestCase):
         data=self.defer_fixture()
         thread=data['threads'][0]
         state,_=self.run_summary(data)
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Deferred'),'1')
+        self.assertEqual(self.counts('Deferred'),'1')
         thread['isResolved']=False
         state,_=self.run_summary(data)
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Deferred'),'0 + unknown')
+        self.assertEqual(self.counts('Deferred'),'0 + unknown')
 
     def test_acceptance_reason_can_differ_from_proposal(self):
         data=self.defer_fixture()
@@ -2476,13 +2502,13 @@ class SummaryRunTest(unittest.TestCase):
         carry['body']='<!-- claude-review-ledger:v1 '+json.dumps(d)+' -->'
         data['issue']['body']=data['issue']['body'].replace('alice Later','alice Reviewer confirms later work')
         state,_=self.run_summary(data)
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Deferred'),'1')
+        self.assertEqual(self.counts('Deferred'),'1')
 
     def test_closed_deferred_issue_is_incomplete(self):
         data=self.defer_fixture()
         data['issue']['state']='closed'
         state,_=self.run_summary(data)
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Deferred'),'0 + unknown')
+        self.assertEqual(self.counts('Deferred'),'0 + unknown')
 
     def test_latest_defer_decision_controls_completion(self):
         for decision in ('DECLINED','NONE'):
@@ -2497,8 +2523,8 @@ class SummaryRunTest(unittest.TestCase):
                     data['reviews'].append(later)
                     if reverse: data['reviews'].reverse()
                     state,_=self.run_summary(data)
-                    self.assertEqual(summary_result(state['comments'][0]['body'],'Deferred'),'0 + unknown')
-                    self.assertEqual(summary_result(state['comments'][0]['body'],'Rejected'),'0 + unknown')
+                    self.assertEqual(self.counts('Deferred'),'0 + unknown')
+                    self.assertEqual(self.counts('Rejected'),'0 + unknown')
 
     def test_new_host_defer_requires_fresh_matching_acceptance(self):
         for change in ('head','reason'):
@@ -2509,7 +2535,7 @@ class SummaryRunTest(unittest.TestCase):
             marker.update(updatedAt='2026-10-30T00:00:04Z',body='<!-- cr-received-disposition:v1 '+json.dumps(payload)+' -->')
             data['head_sha']='c'*40
             state,_=self.run_summary(data)
-            self.assertEqual(summary_result(state['comments'][0]['body'],'Deferred'),'0 + unknown')
+            self.assertEqual(self.counts('Deferred'),'0 + unknown')
 
     def test_same_timestamp_defer_edits_require_matching_source_evidence(self):
         for change in ('reason','comment_id','author'):
@@ -2522,7 +2548,7 @@ class SummaryRunTest(unittest.TestCase):
                 elif change=='comment_id': marker['databaseId']=4
                 else: marker['author']={'login':'bob'}
                 state,_=self.run_summary(data)
-                self.assertEqual(summary_result(state['comments'][0]['body'],'Deferred'),'0 + unknown')
+                self.assertEqual(self.counts('Deferred'),'0 + unknown')
 
     def test_thread_and_reply_pagination(self):
         review=self.review()
@@ -2532,7 +2558,7 @@ class SummaryRunTest(unittest.TestCase):
         threads=[{'id':'other'+str(i),'path':'other','isResolved':False,'comments':[]} for i in range(100)]
         threads.append({'id':'target','path':'a.py','isResolved':False,'comments':comments})
         state,trace=self.run_summary({'reviews':[review],'threads':threads})
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Rejected'),'1')
+        self.assertEqual(self.counts('Rejected'),'1')
         self.assertGreaterEqual(sum(x['endpoint']=='graphql' for x in trace),3)
 
     def test_unmerged_rejected_before_write_and_existing_comment_updated(self):
@@ -2548,7 +2574,7 @@ class SummaryRunTest(unittest.TestCase):
         existing={'id':7,'user':{'login':'so-upstars'},'body':'<!-- claude-review summary -->\nold'}
         state,trace=self.run_summary({'reviews':[self.review()],'comments':[existing]})
         self.assertEqual(len(state['comments']),1)
-        self.assertEqual(summary_usage(state['comments'][0]['body'],'Total','Run time'),'20 sec')
+        self.assertEqual(summary_usage(state['comments'][0]['body'],'Total','Run time'),'0 min 20 sec')
         self.assertEqual(sum(x['method']=='PATCH' for x in trace),1)
 
     def test_untrusted_host_marker_cannot_prove_rejection(self):
@@ -2557,7 +2583,7 @@ class SummaryRunTest(unittest.TestCase):
         def c(i,author,body,association,review=None): return {'databaseId':i,'author':{'login':author},'authorAssociation':association,'body':body,'updatedAt':'2026-10-30T00:00:00Z','pullRequestReview':review}
         thread={'id':'t','path':'a.py','isResolved':False,'comments':[c(1,'so-upstars','**Important** R1-F1 - finding','MEMBER',{'databaseId':101}),c(2,'mallory','<!-- cr-received-disposition:v1 '+json.dumps(marker)+' -->','NONE')]}
         state,_=self.run_summary({'reviews':[review],'threads':[thread]})
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Rejected'),'0 + unknown')
+        self.assertEqual(self.counts('Rejected'),'0 + unknown')
 
     def timeline_fixture(self, statuses, disposition=None, marker_head='a'*40):
         origin=self.review()
@@ -2577,22 +2603,22 @@ class SummaryRunTest(unittest.TestCase):
 
     def test_host_accept_then_later_addressed_is_fixed(self):
         state,_=self.run_summary(self.timeline_fixture(['ADDRESSED'],'ACCEPT'))
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Fixed'),'1')
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Undetermined'),'0')
+        self.assertEqual(self.counts('Fixed'),'1')
+        self.assertEqual(self.counts('Undetermined'),'0')
 
     def test_addressed_without_marker_is_known_fixed(self):
         state,_=self.run_summary(self.timeline_fixture(['ADDRESSED']))
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Fixed'),'1')
+        self.assertEqual(self.counts('Fixed'),'1')
 
     def test_later_not_addressed_resets_fixed_but_not_reject(self):
         state,_=self.run_summary(self.timeline_fixture(['ADDRESSED','NOT_ADDRESSED']))
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Fixed'),'0 + unknown')
+        self.assertEqual(self.counts('Fixed'),'0 + unknown')
         state,_=self.run_summary(self.timeline_fixture(['NOT_ADDRESSED'],'REJECT'))
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Rejected'),'1')
+        self.assertEqual(self.counts('Rejected'),'1')
 
     def test_unrelated_head_cannot_supply_reject(self):
         state,_=self.run_summary(self.timeline_fixture(['ADDRESSED'],'REJECT','f'*40))
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Rejected'),'0 + unknown')
+        self.assertEqual(self.counts('Rejected'),'0 + unknown')
 
     def test_host_disposition_equal_timestamp_uses_comment_id(self):
         fixture=self.timeline_fixture([],'REJECT')
@@ -2601,7 +2627,7 @@ class SummaryRunTest(unittest.TestCase):
         later={**original,'databaseId':3,'body':'<!-- cr-received-disposition:v1 '+json.dumps(marker)+' -->'}
         fixture['threads'][0]['comments']=[fixture['threads'][0]['comments'][0],later,original]
         state,_=self.run_summary(fixture)
-        self.assertEqual(summary_result(state['comments'][0]['body'],'Rejected'),'0')
+        self.assertEqual(self.counts('Rejected'),'0')
 
 
 

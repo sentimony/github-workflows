@@ -24,24 +24,31 @@ The `skl-x` version moves with each release; the skill itself comes from the new
 `vX.Y.Z` tag of `sentimony/agentic-workflow` or the `REVIEW_SKILLS_REF` commit, must
 install as a plain directory without symbolic links, and must name its version.
 
-Published comments show readiness first, as a bold line (`**Readiness: Ready with fixes**`),
-then the verdict table, a collapsed Details block, and a Used footer. Neither comment kind has
-Markdown headings: a section name is a bold line on its own (`**Review cycle summary**`,
-`**Review usage**`, and the section names inside Details). Headings that the reviewer's draft
+Published comments show readiness first: a plain label, the state in bold and a colored mark
+after it (`Readiness: **Ready** $\color{green}✓$`, `Readiness: **Ready with fixes** $\color{orange}✓$`,
+`Readiness: **Not ready** $\color{red}✗$`). Then come the verdict table, a collapsed Details block,
+and a Used footer. Neither comment kind has Markdown headings: a section name is a bold line on its
+own (`**Review usage**` and the section names inside Details). Headings that the reviewer's draft
 holds in Details are rewritten as bold lines.
 
 The footer reads, for example:
-`Used: model `claude-sonnet-5-5 medium` · skill `cr-request` [0.0.23](https://www.skills.sh/sentimony/agentic-workflow/cr-request) · workflow `shared-auto-reviewer` [v0.0.17](https://github.com/sentimony/github-workflows/commit/<sha>) · 143,575 tokens · $0.1645`.
-Model and effort come first in one code span, then the skill and the workflow with plain linked
-versions, then plain tokens and cost; without usage data the model, tokens and cost are omitted.
+`Used: <sub>model</sub> `claude-sonnet-5-5 medium` · <sub>skill</sub> `cr-request` <sup>[0.0.23](https://www.skills.sh/sentimony/agentic-workflow/cr-request)</sup> · <sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.18](https://github.com/sentimony/github-workflows/commit/<sha>)</sup> · `143,575 tokens` · `$0.1645``.
+The labels `model`, `skill` and `workflow` are subscripts and the linked versions superscripts;
+model and effort share one code span, and tokens and cost are code spans of their own. Without
+usage data the model, tokens and cost are omitted.
 The footer carries no durations. The merged summary has one `Run time` column: the duration
 of the Actions run that published each review, from the ledger's `run_id`, read through the API
 as the Actions UI shows it (start to last update). The run that builds the summary is still in
 progress, so its round counts from the run's start to now; the summary built when the PR
 merges has every run complete. A review without a valid ledger, or a run the API no longer
-returns, shows plain `unknown`. Measured values are code spans, `Total` is bold with its values
-in code spans, and the last line is `Used: workflow `shared-auto-reviewer` vX.Y.Z`. Both summary
-jobs need `actions: read`, which the callers below already grant.
+returns, shows plain `unknown`. Run time reads `2 min 11 sec`: the minutes are always shown, without
+leading zeros (`0 min 59 sec`). Measured values are code spans, `Total` is bold with its values in
+code spans, and the last line is the workflow part of the review footer
+(`Used: <sub>workflow</sub> `shared-auto-reviewer` <sup>vX.Y.Z</sup>`, the version linked). The
+summary comment holds this `**Review usage**` table only; the counts of the review cycle (Critical,
+Important, Minor, Fixed, Rejected, Deferred, Undetermined) go to the job log and the step summary
+of the run that builds it. Both summary jobs need `actions: read`, which the callers below already
+grant.
 
 The workflow version reads `vX.Y.Z`, linked to the commit that ran. For a caller pinned to a
 commit it is the comment of the caller's `uses:` line, which counts only when the newest
@@ -52,8 +59,8 @@ the reviewer's internal draft retains its validated contract. The workflow itsel
 draft's signature and, when the model's is missing or invalid, the Next step line, closes an
 unclosed Details block, and, when the draft still fails its structural validation, asks the
 model once to fix the listed errors before publish. History and cycle summaries continue to read
-earlier review formats: the `Used:` forms of v0.0.13-v0.0.16, the `## Readiness: X` heading,
-`Readiness: **X**`, and the `Reviewed with:` signatures.
+earlier review formats: the `Used:` forms of v0.0.13-v0.0.17, the bold line `**Readiness: X**`, the
+`## Readiness: X` heading, `Readiness: **X**` without a mark, and the `Reviewed with:` signatures.
 
 ### Contract
 

@@ -110,7 +110,7 @@ jobs:
           __all__ = ['Stop', 'loads', 'encoded', 'gh', 'pages', 'positive', 'text', 'require', 'valid_path',
                      'finding_identity', 'valid_envelope', 'configure', 'query', 'threads', 'matching_thread',
                      'markers', 'reviewed_with', 'reviewed_duration_re', 'used_duration_re', 'used_path_re',
-                     'used_usage_re', 'workflow_used']
+                     'used_usage_re', 'used_markup_usage_re', 'workflow_used']
 
           class Stop(Exception): pass
 
@@ -222,11 +222,15 @@ jobs:
           # The v0.0.17 footer has no durations: model, skill, workflow, tokens and cost. Groups: model,
           # effort, tokens, cost. A review without usage has no model and no tokens or cost.
           used_usage_re=re.compile(r'^Used: model `([a-z0-9][a-z0-9._:/-]*(?:\[[a-z0-9]+\])?) (low|medium|high)` · skill `cr-request` \[[0-9.]+\]\(https://www\.skills\.sh/sentimony/agentic-workflow/cr-request\) · workflow `shared-auto-reviewer` \[[^\]\n]+\]\(https://github\.com/sentimony/github-workflows(?:/commit/[0-9a-f]{40})?\) · ([0-9]+(?:,[0-9]{3})*) tokens · \$([0-9]+\.[0-9]{4})$',re.M)
+          # The v0.0.18 footer has the same parts and groups: the labels in <sub>, the versions in <sup>,
+          # tokens and cost as code spans.
+          used_markup_usage_re=re.compile(r'^Used: <sub>model</sub> `([a-z0-9][a-z0-9._:/-]*(?:\[[a-z0-9]+\])?) (low|medium|high)` · <sub>skill</sub> `cr-request` <sup>\[[0-9.]+\]\(https://www\.skills\.sh/sentimony/agentic-workflow/cr-request\)</sup> · <sub>workflow</sub> `shared-auto-reviewer` <sup>\[[^\]\n]+\]\(https://github\.com/sentimony/github-workflows(?:/commit/[0-9a-f]{40})?\)</sup> · `([0-9]+(?:,[0-9]{3})*) tokens` · `\$([0-9]+\.[0-9]{4})`$',re.M)
           disposition_re=re.compile(r'<!--\s*cr-received-disposition:v1\s+(\{.*?\})\s*-->',re.S)
           repo=number=reviewer=prefix=None
 
-          # The workflow part of a Used line. A pinned commit shows the version its caller names, linked to
-          # the commit; without a version the ref itself, linked to the repository.
+          # The workflow part of a Used line: the label in <sub>, the linked version in <sup>. A pinned commit
+          # shows the version its caller names, linked to the commit; without a version the ref itself,
+          # linked to the repository.
           def workflow_used(ref, version, sha):
               base='https://github.com/sentimony/github-workflows'
               if re.fullmatch(r'[0-9a-f]{40}',sha or '') and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+',version or ''):
@@ -235,7 +239,7 @@ jobs:
                   shown=f'[{ref}]({base})'
               else:
                   shown=''
-              return 'workflow `shared-auto-reviewer`'+(' '+shown if shown else '')
+              return '<sub>workflow</sub> `shared-auto-reviewer`'+(' <sup>'+shown+'</sup>' if shown else '')
 
           def configure(repo_name, pr_number, reviewer_login):
               global repo, number, reviewer, prefix
@@ -432,7 +436,7 @@ jobs:
               for r in reviews:
                   run_ids.append(None)
                   found_usage=(usage_re.findall(r.get('body') or '') + older_usage_re.findall(r.get('body') or '')
-                      + used_usage_re.findall(r.get('body') or ''))
+                      + used_usage_re.findall(r.get('body') or '') + used_markup_usage_re.findall(r.get('body') or ''))
                   found_usage=[(m,e,n.replace(',',''),c) for m,e,n,c in found_usage]
                   usages.append(found_usage[0] if len(found_usage)==1 and found_usage[0][0] else None)
                   raw=ledger_re.findall(r.get('body') or '')
@@ -545,18 +549,25 @@ jobs:
               values=[str(count_of(severity))+unk for severity in headers[:3]]
               values += [show(counts['fixed']),show(counts['REJECT']),show(counts['deferred']),
                   show(sum(v not in ('fixed','REJECT','deferred') for v in states.values()))]
-              lines=['<!-- claude-review summary -->','**Review cycle summary**','',
+              # The counts stay out of the public comment: the job log and the step summary of the run keep them.
+              counts=['**Review cycle summary**','',
                   '| '+' | '.join(headers)+' |','| '+' | '.join(['---']*len(headers))+' |',
                   '| '+' | '.join(values)+' |']
+              print('\n'.join(counts))
+              try:
+                  if os.environ.get('GITHUB_STEP_SUMMARY'):
+                      with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as out: out.write('\n'.join(counts)+'\n\n')
+              except OSError: pass
               # Rows show 2 decimals while the total sums the exact values: an accepted cent drift.
               measured=[u for u in usages if u]
               # No headings: a section name is a bold line. Measured values are code spans; `Total` is bold
               # and its values are code spans too. An unmeasured value is plain `unknown`.
-              lines+=['','**Review usage**','',
+              lines=['<!-- claude-review summary -->','**Review usage**','',
                   '| Review | Model | Run time | Tokens | Cost |',
                   '| --- | --- | --- | --- | --- |']
               code=lambda value: '`'+value+'`'
-              seconds=lambda value: code(str(value)+' sec') if value is not None else 'unknown'
+              # Run time always shows the minutes, without leading zeros: `0 min 59 sec`, `2 min 11 sec`.
+              seconds=lambda value: code(f'{value//60} min {value%60} sec') if value is not None else 'unknown'
               run_times=[run_seconds(run_id) for run_id in run_ids]
               for n,(u,run_time) in enumerate(zip(usages,run_times),1):
                   usage=[code(u[0]+' '+u[1]),seconds(run_time),code(f'{int(u[2]):,}'),code(f'${float(u[3]):.2f}')] if u else [
@@ -1854,21 +1865,26 @@ jobs:
           workflow_version = os.environ.get('WORKFLOW_VERSION', '')
           workflow_sha = os.environ.get('WORKFLOW_SHA', '') or ref
           # The footer carries no durations: they live in the Actions run and the merged summary.
-          # Tokens and cost are plain text, the skill and workflow names code spans.
+          # The labels sit in <sub>, the linked versions in <sup>; names, tokens and cost are code spans.
           used = 'Used: '
           if model is not None:
-              used += f'model `{model} {effort}` · '
-          used += (f'skill `cr-request` [{version}](https://www.skills.sh/sentimony/agentic-workflow/cr-request)'
+              used += f'<sub>model</sub> `{model} {effort}` · '
+          used += ('<sub>skill</sub> `cr-request` '
+                   f'<sup>[{version}](https://www.skills.sh/sentimony/agentic-workflow/cr-request)</sup>'
                    f' · {workflow_used(ref, workflow_version, workflow_sha)}')
           if tokens is not None:
-              used += f' · {tokens} · {cost}'
+              used += f' · `{tokens}` · `{cost}`'
           evidence = source[opening[0].end():closing[0].start()].strip('\n')
           marker = source.splitlines()[0]
           readiness = readiness[0][0].upper() + readiness[0][1:]
           # No headings in a public comment: a section name is a bold line. The merged summary follows
           # the same rule.
           evidence = bold_headings(evidence)
-          body = (marker + '\n\n**Readiness: ' + readiness + '**\n\n' + table[0].strip()
+          # The label is plain, the state bold, and a colored mark follows it (a math span does not
+          # become bold inside the bold text, so it stands after it).
+          marks = {'Ready': r'$\color{green}✓$', 'Ready with fixes': r'$\color{orange}✓$',
+                   'Not ready': r'$\color{red}✗$'}
+          body = (marker + '\n\nReadiness: **' + readiness + '** ' + marks[readiness] + '\n\n' + table[0].strip()
                   + '\n\n<details><summary>Details</summary>\n\n' + evidence
                   + '\n\n</details>\n\n' + used + '\n')
           Path(os.environ['POST_FILE']).write_text(body, encoding='utf-8')
@@ -2256,14 +2272,18 @@ jobs:
                   body=post.read_text(encoding='utf-8')
                   # Keep any independent readiness gap and any unassessed axis intact.
                   assessed = re.search(r'^\| *Intent *\| *System *\| *Craft *\| *Critical *\| *Important *\| *Minor *\|\s*\n[^\n]*\n\| *(PASS|FINDINGS|UNASSESSED) *\| *(PASS|FINDINGS|UNASSESSED) *\| *(PASS|FINDINGS|UNASSESSED) *\|', body, re.M)
-                  # Every public form stays readable: `**Readiness: X**` (v0.0.17), the `## Readiness: X` heading
-                  # (v0.0.15-v0.0.16), `Readiness: **X**` and the draft's `**Readiness:** X`; the rewrite keeps the form.
-                  readiness_re=r'^(?:\*\*Readiness:\*\* (?:[Rr]eady with fixes|[Rr]eady)|Readiness: \*\*(?:[Rr]eady with fixes|[Rr]eady)\*\*|## Readiness: (?:[Rr]eady with fixes|[Rr]eady)|\*\*Readiness: (?:[Rr]eady with fixes|[Rr]eady)\*\*)$'
+                  # Every public form stays readable: `Readiness: **X**` with a colored mark (v0.0.18),
+                  # `**Readiness: X**` (v0.0.17), the `## Readiness: X` heading (v0.0.15-v0.0.16), `Readiness: **X**`
+                  # and the draft's `**Readiness:** X`; the rewrite keeps the form, and the mark turns green.
+                  readiness_re=r'^(?:\*\*Readiness:\*\* (?:[Rr]eady with fixes|[Rr]eady)|Readiness: \*\*(?:[Rr]eady with fixes|[Rr]eady)\*\* \$\\color\{(?:green|orange)\}✓\$|Readiness: \*\*(?:[Rr]eady with fixes|[Rr]eady)\*\*|## Readiness: (?:[Rr]eady with fixes|[Rr]eady)|\*\*Readiness: (?:[Rr]eady with fixes|[Rr]eady)\*\*)$'
                   if assessed and 'UNASSESSED' not in assessed.groups() and re.search(readiness_re, body, re.M):
-                      forms=[('## Readiness: Ready',r'^## Readiness: '),('**Readiness: Ready**',r'^\*\*Readiness: '),('Readiness: **Ready**',r'^Readiness: \*\*')]
+                      forms=[('## Readiness: Ready',r'^## Readiness: '),('**Readiness: Ready**',r'^\*\*Readiness: '),
+                             (r'Readiness: **Ready** $\color{green}✓$',r'^Readiness: \*\*[^*\n]+\*\* \$'),
+                             ('Readiness: **Ready**',r'^Readiness: \*\*')]
                       shown=next((new for new,probe in forms if re.search(probe, body, re.M)),None)
                       public = shown is not None
-                      body,n=re.subn(readiness_re, shown or '**Readiness:** Ready', body, flags=re.M)
+                      # A function, so that the backslash of the mark is not read as an escape.
+                      body,n=re.subn(readiness_re, lambda _: shown or '**Readiness:** Ready', body, flags=re.M)
                       require(n==1, 'readiness line unavailable')
                       if not public:
                           body,n=re.subn(r'^Next step: .*$', 'Next step: `/verify -> /finalize squash`', body, flags=re.M)

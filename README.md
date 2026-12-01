@@ -191,7 +191,7 @@ permissions:
   statuses: write
 jobs:
   review:
-    uses: sentimony/github-workflows/.github/workflows/shared-auto-reviewer.yaml@0123456789012345678901234567890123456789 # v0.0.17
+    uses: sentimony/github-workflows/.github/workflows/shared-auto-reviewer.yaml@0123456789012345678901234567890123456789 # v0.0.18
     with:
       required-ci-job: validate
       pr: ${{ inputs.pr || '' }}
@@ -227,7 +227,7 @@ permissions:
   statuses: write
 jobs:
   review:
-    uses: sentimony/github-workflows/.github/workflows/shared-auto-reviewer.yaml@0123456789012345678901234567890123456789 # v0.0.17
+    uses: sentimony/github-workflows/.github/workflows/shared-auto-reviewer.yaml@0123456789012345678901234567890123456789 # v0.0.18
     with:
       required-ci-job: check
       pr: ${{ inputs.pr || '' }}
@@ -263,7 +263,7 @@ permissions:
   statuses: write
 jobs:
   review:
-    uses: sentimony/github-workflows/.github/workflows/shared-auto-reviewer.yaml@0123456789012345678901234567890123456789 # v0.0.17
+    uses: sentimony/github-workflows/.github/workflows/shared-auto-reviewer.yaml@0123456789012345678901234567890123456789 # v0.0.18
     with:
       required-ci-jobs: |
         Lint

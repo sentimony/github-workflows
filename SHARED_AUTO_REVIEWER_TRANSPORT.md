@@ -9,32 +9,42 @@ The reusable engine is `.github/workflows/shared-auto-reviewer.yaml` (`auto-revi
 up to v0.0.16), named `Shared Auto Reviewer`. The reviewer writes the internal draft footer with
 separate workflow/ref spans and a Next step line; the review job rewrites those closing lines
 deterministically (dropping any model-written ones), trusted publish validates them and renders the
-public comment. The public body has no Markdown headings: it shows the bold line
-`**Readiness: Ready**` (or the other validated readiness), the verdict table, one collapsed
-Details block, and a `Used:` footer. A section name is a bold line on its own, in Details too
-(a heading in the draft's Details is rewritten as a bold line); the merged summary follows the
-same rule. Completion and history readers also accept the earlier public forms
-`Readiness: **Ready**` and the heading `## Readiness: Ready`.
-The footer is `Used: model `<model> <effort>` · skill `cr-request` <version> · workflow
-`shared-auto-reviewer` <version> · <tokens> tokens · $<cost>`: skill and workflow versions are plain
-linked text, tokens and cost plain, without durations and without a Next step line. Without
+public comment. The public body has no Markdown headings: it shows the readiness line
+`Readiness: **Ready** $\color{green}✓$` (a plain label, the validated state in bold and a colored
+mark: a green `✓` for `Ready`, an orange `✓` for `Ready with fixes`, a red `✗` for `Not ready`),
+the verdict table, one collapsed Details block, and a `Used:` footer. The draft keeps its own line,
+`**Readiness:** <state>` with nothing else on it: only the trusted rendering adds the mark. A
+section name is a bold line on its own, in Details too (a heading in the draft's Details is
+rewritten as a bold line); the merged summary follows the same rule. Completion rewrites the line
+to `Ready` in the form it finds (with a mark, the mark turns green), and it and the history readers
+also accept the earlier public forms `**Readiness: Ready**`, `Readiness: **Ready**` without a mark
+and the heading `## Readiness: Ready`.
+The footer is `Used: <sub>model</sub> `<model> <effort>` · <sub>skill</sub> `cr-request`
+<sup><version></sup> · <sub>workflow</sub> `shared-auto-reviewer` <sup><version></sup> ·
+`<tokens> tokens` · `$<cost>``: the labels are subscripts, the skill and workflow versions linked
+superscripts, tokens and cost code spans, without durations and without a Next step line. Without
 usage data the model, tokens and cost are omitted. The ledger's `duration_seconds` stays the
-agent step, now `null` for a review with the new footer; the ledger's `run_id` is the Actions
-run that published the review.
+agent step, `null` for a review with a footer without durations (from v0.0.17); the ledger's
+`run_id` is the Actions run that published the review.
 For a caller pinned to a full commit SHA the workflow link reads `vX.Y.Z` (the comment
 of the caller's `uses:` line, read from the caller file at the running commit and accepted
 only when the newest `CHANGELOG.md` heading at the pinned commit names the same version)
 and points to the pinned commit. For a caller on a branch the link reads the newest
 `CHANGELOG.md` heading at the commit the branch resolved to (`job.workflow_sha`) and points to
 that commit. A tag, a missing comment, a mismatch and a failed read keep the ref as the link text.
-History readers accept every earlier Used footer (`ci`/`model` durations, superscript versions,
-the released split, combined and skill-only footers). The ledger marker and schema remain
+History readers accept every earlier Used footer (the plain v0.0.17 footer, `ci`/`model`
+durations, superscript versions, the released split, combined and skill-only footers). The ledger marker and schema remain
 unchanged.
 
-The merged summary comment (`<!-- claude-review summary -->`) is `**Review cycle summary**`, the
-counts table, `**Review usage**` with the columns Review, Model, Run time, Tokens and Cost, a
-bold `Total` row whose values are code spans, and the last line
-`Used: workflow `shared-auto-reviewer` vX.Y.Z`. Run time is the duration of the Actions run
+The merged summary comment (`<!-- claude-review summary -->`) is `**Review usage**` with the
+columns Review, Model, Run time, Tokens and Cost, a bold `Total` row whose values are code spans,
+and the last line `Used: <sub>workflow</sub> `shared-auto-reviewer` <sup>vX.Y.Z</sup>`. The counts
+of the review cycle (Critical, Important, Minor, Fixed, Rejected, Deferred, Undetermined) are not
+in the comment since v0.0.18: the step that gathers the summary prints the
+`**Review cycle summary**` table to the job log and the step summary of its run. Nothing reads the
+counts from the comment; the ledgers and the review threads remain their source. Run time reads
+`<m> min <s> sec`, the minutes always shown and without leading zeros (`0 min 59 sec`,
+`2 min 11 sec`). Run time is the duration of the Actions run
 that published each review (the ledger's `run_id`; `GET /actions/runs/<id>`, `run_started_at`
 to `updated_at`, as the Actions UI shows it); for a run that has not completed (the current
 one) it is `run_started_at` to now. A review without a valid ledger or a run the API does not

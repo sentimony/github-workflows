@@ -4,6 +4,31 @@ One version covers every workflow in this repository. Each version lists its cha
 per workflow, newest first. Callers pin the full SHA of the commit of a version, which its
 tag `vX.Y.Z` points to.
 
+## v0.0.18 - 2026-12-01
+
+### shared-auto-reviewer
+
+1. The readiness line of a review has a plain label, the state in bold and a colored mark after
+   it: `Readiness: **Ready** $\color{green}✓$`, `Readiness: **Ready with fixes** $\color{orange}✓$`,
+   `Readiness: **Not ready** $\color{red}✗$` (before: `**Readiness: Ready**`). The completion step
+   rewrites the line to `Ready` with the green mark, and keeps rewriting every earlier public
+   form in its own form. The draft contract (`**Readiness:** <state>` and nothing else on the
+   line) and the commit status description (`Critical 0, Important 0, Minor 0; Ready`) are
+   unchanged.
+2. The `Used:` footer of a review reads
+   ``Used: <sub>model</sub> `claude-sonnet-5-5 medium` · <sub>skill</sub> `cr-request` <sup>[0.0.23](https://www.skills.sh/sentimony/agentic-workflow/cr-request)</sup> · <sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.18](https://github.com/sentimony/github-workflows/commit/<sha>)</sup> · `143,575 tokens` · `$0.1645```:
+   the labels `model`, `skill` and `workflow` in `<sub>`, the linked versions in `<sup>`, tokens
+   and cost as whole code spans. History readers keep the `v0.0.17` footer and every earlier one.
+3. The merged summary comment holds the `**Review usage**` table and the `Used:` line only. The
+   `**Review cycle summary**` block with the counts table (Critical, Important, Minor, Fixed,
+   Rejected, Deferred, Undetermined) left the comment: the step that gathers the summary prints
+   it to the job log and the step summary of its run. Nothing read the counts from the comment.
+4. `Run time` in the merged summary, the `Total` row included, reads `2 min 11 sec` in a code
+   span (before: seconds only, `131 sec`): the minutes are always shown and there are no leading
+   zeros (`0 min 59 sec`, `0 min 0 sec`).
+5. The last line of the merged summary follows the review footer:
+   ``Used: <sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.18](https://github.com/sentimony/github-workflows/commit/<sha>)</sup>``.
+
 ## v0.0.17 - 2026-11-16
 
 ### shared-auto-reviewer

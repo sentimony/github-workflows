@@ -247,7 +247,7 @@ print(json.dumps(result))
 
 
 class DraftTest(unittest.TestCase):
-    def run_draft(self, change=None):
+    def run_draft(self, change=None, counts='0 | 0 | 1'):
         run = step('Validate review actions')
         draft = {'schema_version':1, 'repository':'owner/repo', 'pr_number':42,
                  'head_sha':'a'*40, 'review_source_id':None,
@@ -258,7 +258,7 @@ class DraftTest(unittest.TestCase):
             root = Path(tmp)
             (root/'actions.json').write_text(json.dumps(draft))
             low=r'$\color{green}◎$ Low'
-            (root/'body.md').write_text('| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | FINDINGS | 0 | 0 | 1 |\n- '+low+' R2-F1 [`src/a.py:1`](url) issue\n')
+            (root/'body.md').write_text('| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | FINDINGS | '+counts+' |\n- '+low+' R2-F1 [`src/a.py:1`](url) issue\n')
             (root/'comments.json').write_text(json.dumps([{'path':'src/a.py','line':1,'body':low+' R2-F1 - issue'}]))
             env = {**os.environ, 'REPO':'owner/repo', 'NUMBER':'42', 'HEAD_SHA':'a'*40,
                    'ACTIONS_FILE':str(root/'actions.json'), 'BODY_FILE':str(root/'body.md'), 'COMMENTS_FILE':str(root/'comments.json')}
@@ -309,6 +309,53 @@ class DraftTest(unittest.TestCase):
 
     def test_current_null_identity_and_report_match(self):
         self.assertEqual(self.run_draft().returncode, 0)
+
+    def carried(self, status='NOT_ADDRESSED', defer='NONE', severity='Minor'):
+        return {'origin_review_id':101,'original_id':'R1-F3','path':'scripts/skills.sh','severity':severity,
+                'status':status,'defer_decision':defer,'reason':'evidence',
+                'owner':'alice' if defer in ('PROPOSED','ACCEPTED') else None}
+
+    def test_carried_open_finding_counts_in_the_summary_row(self):
+        for defer in ('NONE','PROPOSED','DECLINED'):
+            with self.subTest(defer=defer):
+                add=lambda d: d['previous_findings'].append(self.carried(defer=defer))
+                self.assertEqual(self.run_draft(add,'0 | 0 | 2').returncode,0)
+                # The old rule (current findings only) is now an error.
+                self.assertNotEqual(self.run_draft(add,'0 | 0 | 1').returncode,0)
+
+    def test_carried_open_finding_alone_shows_one_minor(self):
+        run=step('Validate review actions')
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            draft={'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':'a'*40,'review_source_id':None,
+                   'findings':[],'previous_findings':[self.carried()]}
+            (root/'actions.json').write_text(json.dumps(draft))
+            env={**os.environ,'REPO':'owner/repo','NUMBER':'42','HEAD_SHA':'a'*40,'ACTIONS_FILE':str(root/'actions.json'),
+                 'BODY_FILE':str(root/'body.md'),'COMMENTS_FILE':str(root/'comments.json')}
+            for row,ok in (('0 | 0 | 1',True),('0 | 0 | 0',False)):
+                (root/'body.md').write_text('| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | PASS | '+row+' |\n')
+                p=subprocess.run(['bash','-eo','pipefail','-c',run],env=env,capture_output=True,text=True)
+                self.assertEqual(p.returncode==0,ok,p.stderr)
+
+    def test_carried_addressed_finding_does_not_count(self):
+        add=lambda d: d['previous_findings'].append(self.carried(status='ADDRESSED'))
+        self.assertEqual(self.run_draft(add,'0 | 0 | 1').returncode,0)
+        self.assertNotEqual(self.run_draft(add,'0 | 0 | 2').returncode,0)
+
+    def test_accepted_defer_does_not_count(self):
+        add=lambda d: d['previous_findings'].append(self.carried(defer='ACCEPTED'))
+        self.assertEqual(self.run_draft(add,'0 | 0 | 1').returncode,0)
+        self.assertNotEqual(self.run_draft(add,'0 | 0 | 2').returncode,0)
+
+    def test_carried_severity_goes_to_its_own_column(self):
+        add=lambda d: d['previous_findings'].append(self.carried(severity='Important'))
+        self.assertEqual(self.run_draft(add,'0 | 1 | 1').returncode,0)
+        self.assertNotEqual(self.run_draft(add,'0 | 0 | 2').returncode,0)
+
+    def test_prompt_counts_open_findings_not_only_current(self):
+        text=WORKFLOW.read_text(encoding='utf-8')
+        self.assertIn('the open findings on this head',text)
+        self.assertNotIn('the counts must match the findings, and zero findings means zeros',text)
 
     def test_boolean_version_rejected(self):
         self.assertNotEqual(self.run_draft(lambda d: d.update(schema_version=True)).returncode, 0)

@@ -4,6 +4,20 @@ One version covers every workflow in this repository. Each version lists its cha
 per workflow, newest first. Callers pin the full SHA of the commit of a version, which its
 tag `vX.Y.Z` points to.
 
+## v0.0.20 - 2026-12-02
+
+### shared-auto-reviewer
+
+1. The Critical, Important and Minor columns of the Summary table count the open findings on the
+   head: the findings of the pass plus the findings of the previous review that are still
+   `NOT_ADDRESSED`, except those with `defer_decision: ACCEPTED` (before: the pass only, so a
+   carried-over open finding left the table at 0/0/0 next to a readiness that was not `Ready`).
+   One number per column, no split into new and carried. The prompt rule and the publish check
+   (`summary counts differ from draft`) change together; the commit status description
+   (`Critical N, Important N, Minor N; <readiness>`) reads the same table, so it carries the
+   same numbers, and the all-zero fallback to `Ready` now means no open finding. Reviews posted
+   before keep their counts; history readers are unchanged.
+
 ## v0.0.19 - 2026-12-01
 
 ### shared-auto-reviewer

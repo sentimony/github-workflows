@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   auto_review:
-    uses: sentimony/github-workflows/.github/workflows/shared-auto-reviewer.yaml@5c5cda99933496d2655aa5ec2039b46e88d1b4e3 # v0.0.19
+    uses: sentimony/github-workflows/.github/workflows/shared-auto-reviewer.yaml@db67fe04474ffcdf3c13c027a001c7568d774be0 # v0.0.20
     with:
       required-ci-job: validate
       pr: ${{ inputs.pr || '' }}

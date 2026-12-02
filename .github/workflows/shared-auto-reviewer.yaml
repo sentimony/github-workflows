@@ -1306,7 +1306,10 @@ jobs:
             </details>
 
             Each verdict is PASS, FINDINGS, or UNASSESSED. Use only the severities Critical, Important, and Minor;
-            the counts must match the findings, and zero findings means zeros.
+            the Critical, Important, and Minor counts are the open findings on this head: the findings of this
+            pass plus every finding of the previous review that is still NOT_ADDRESSED, except one whose
+            defer_decision is ACCEPTED. They must match review-actions.json (findings, and previous_findings
+            by status and defer_decision), and zeros mean no open finding.
 
             .auto-reviewer/comments.json is a JSON array with one object per finding that points at a line the PR
             adds or keeps in diff.patch, so it shows next to the code: {"path": "<repo path>", "line": <line
@@ -1579,7 +1582,9 @@ jobs:
             expected = [(f['severity'], f['original_id'], f['path']) for f in d['findings']]
             require(sorted(found) == sorted(expected), 'report findings differ from draft')
             table = re.search(r'^\| *Intent *\| *System *\| *Craft *\| *Critical *\| *Important *\| *Minor *\|\s*\n[^\n]*\n\| *(?:PASS|FINDINGS|UNASSESSED) *\| *(?:PASS|FINDINGS|UNASSESSED) *\| *(?:PASS|FINDINGS|UNASSESSED) *\| *([0-9]+) *\| *([0-9]+) *\| *([0-9]+) *\|', report, re.M)
-            require(table is not None and tuple(map(int, table.groups())) == tuple(sum(f['severity']==severity for f in d['findings']) for severity in ('Critical','Important','Minor')), 'summary counts differ from draft')
+            # Open on this head: this pass's findings and the carried NOT_ADDRESSED ones, minus accepted defers.
+            open_findings = d['findings'] + [f for f in d['previous_findings'] if f['status'] == 'NOT_ADDRESSED' and f['defer_decision'] != 'ACCEPTED']
+            require(table is not None and tuple(map(int, table.groups())) == tuple(sum(f['severity']==severity for f in open_findings) for severity in ('Critical','Important','Minor')), 'summary counts differ from draft')
             comments_path = Path(os.environ['COMMENTS_FILE'])
             comments = load(comments_path) if comments_path.is_file() else []
             require(isinstance(comments, list), 'invalid inline comments')

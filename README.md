@@ -39,8 +39,9 @@ reviewer subagent and reports its `independence` under Coverage. A review with a
 verdict is `Not ready`: pre-validation sends such a draft back to the agent once, and the published
 readiness is `Not ready` whatever the draft says. The prompt also asks for `Not ready` when a
 changed file was not read or the review was not independent; the workflow does not check those two
-yet. Reviews posted up to v0.0.20 keep the three-axis table `| Intent | System | Craft | ...`, and
-the gate and the completion step read both forms.
+yet, and [#40](https://github.com/sentimony/github-workflows/issues/40) tracks those checks. Reviews
+posted up to v0.0.20 keep the three-axis table `| Intent | System | Craft | ...`, and the gate and
+the completion step read both forms.
 
 The footer reads, for example:
 `Used: <sub>model</sub> `claude-sonnet-5-5 medium` · <sub>skill</sub> `request-review` <sup>[0.0.20](https://www.skills.sh/sentimony/skills/request-review)</sup> · <sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.18](https://github.com/sentimony/github-workflows/commit/<sha>)</sup> · `143,575 tokens` · `$0.1645``.

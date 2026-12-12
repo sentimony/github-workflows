@@ -1,4 +1,4 @@
-name: cr-request live install
+name: request-review live install
 on:
   schedule:
     - cron: '17 5,17 * * *'
@@ -6,8 +6,8 @@ on:
   pull_request:
     paths:
       - .github/workflows/shared-auto-reviewer.yaml
-      - .github/workflows/cr-request-live-install.yml
-      - tests/test_cr_request_live_install.py
+      - .github/workflows/request-review-live-install.yml
+      - tests/test_request_review_live_install.py
 permissions:
   contents: read
 jobs:
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - name: Install cr-request with the real skl-x
+      - name: Install request-review with the real skl-x
         env:
           AUTO_REVIEWER_LIVE: '1'
-        run: python3 -m unittest discover -s tests -p 'test_cr_request_live_install.py' -v
+        run: python3 -m unittest discover -s tests -p 'test_request_review_live_install.py' -v

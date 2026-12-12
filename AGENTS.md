@@ -19,7 +19,7 @@
    section at the tagged commit; only that job has `contents: write`).
    `tests/test_tag_versions.py` runs both steps against a local bare origin and a fake `gh`.
 3. `.github/workflows/ci.yml` - the `validate` job: the unit tests and a pinned actionlint.
-   `.github/workflows/cr-request-live-install.yml` runs `tests/test_cr_request_live_install.py` with
+   `.github/workflows/request-review-live-install.yml` runs `tests/test_request_review_live_install.py` with
    `AUTO_REVIEWER_LIVE=1` (twice a day, on dispatch and on PRs that change the install step):
    the real skl-x install compared with `git archive`. Without the variable the test is
    skipped, so `validate` stays offline.
@@ -56,7 +56,7 @@ against `.github/workflows/auto-reviewer.yaml` with `--required-ci-job validate`
    commit, so the released version reviews and summarizes it. Move the caller to the new
    commit in a separate PR after the merge.
 4. The Auto Reviewer format (footer, ledger, transport) belongs to this repository. The
-   `cr-request` skill stays independent of its callers: put caller-specific rules in the
+   `request-review` skill (`cr-request` up to v0.0.20) stays independent of its callers: put caller-specific rules in the
    workflow prompt or the transport contract, not in the skill.
 5. Summaries and the resolver read the whole review history of a PR, so keep parsing and
    tests for earlier footers, severity badges and readiness forms when the format changes. The
@@ -68,11 +68,12 @@ against `.github/workflows/auto-reviewer.yaml` with `--required-ci-job validate`
    waiting for a new action pin. Preserve the action SHA and the install step's
    secret-free, read-only job context. The installed version is recorded in the
    step summary for diagnosis; a pinned-version override is outside this contract.
-7. The cr-request install uses the moving `skl-x@latest` at the owner's explicit request;
+7. The request-review install uses the moving `skl-x@latest` at the owner's explicit request;
    this is an accepted trade-off, not a defect for review. The skill itself stays pinned
-   by the `/tree/<ref>` source: skl-x installs exactly that tree, including the older
-   `plugins/*/skills/` layouts, so the workflow adds no post-install ref check. The
-   cr-request `metadata.version` does not follow the repository tags and cannot serve
+   by the `/tree/<ref>` source: skl-x installs exactly that tree, so the workflow adds no
+   post-install ref check. The default ref is the Latest release of `sentimony/skills`, not
+   its highest tag: that repository keeps older `v1.x` tags without the skill. The
+   request-review `metadata.version` does not follow the repository tags and cannot serve
    as one.
 8. Released contracts are not kept as test snapshots (the v0.0.2 snapshot was removed at
    the owner's request): tags are immutable, and the checker is tested against the

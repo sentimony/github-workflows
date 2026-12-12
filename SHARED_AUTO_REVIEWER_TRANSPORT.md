@@ -19,7 +19,7 @@ rewritten as a bold line); the merged summary follows the same rule. Completion 
 to `Ready` in the form it finds (with a mark, the mark turns green), and it and the history readers
 also accept the earlier public forms `**Readiness: Ready**`, `Readiness: **Ready**` without a mark
 and the heading `## Readiness: Ready`.
-The footer is `Used: <sub>model</sub> `<model> <effort>` · <sub>skill</sub> `cr-request`
+The footer is `Used: <sub>model</sub> `<model> <effort>` · <sub>skill</sub> `request-review`
 <sup><version></sup> · <sub>workflow</sub> `shared-auto-reviewer` <sup><version></sup> ·
 `<tokens> tokens` · `$<cost>``: the labels are subscripts, the skill and workflow versions linked
 superscripts, tokens and cost code spans, without durations and without a Next step line. Without

@@ -18,11 +18,13 @@ remains unchanged. Installation retries up to three times and stops the review i
 attempt fails. The review duration starts after installation and immediately before
 inference.
 
-The cr-request skill is installed with `npx -y --prefer-online skl-x@latest add
-<source>/tree/<ref> -s cr-request -a claude-code -g -y -m sm`, using the runner's Node.
-The `skl-x` version moves with each release; the skill itself comes from the newest
-`vX.Y.Z` tag of `sentimony/agentic-workflow` or the `REVIEW_SKILLS_REF` commit, must
-install as a plain directory without symbolic links, and must name its version.
+The request-review skill is installed with `npx -y --prefer-online skl-x@latest add
+<source>/tree/<ref> -s request-review -a claude-code -g -y -m sm`, using the runner's Node.
+The `skl-x` version moves with each release; the skill itself comes from the Latest release
+of `sentimony/skills` or the `REVIEW_SKILLS_REF` commit of that repository, must install as a
+plain directory without symbolic links, and must name its version. Up to v0.0.20 the workflow ran
+the `cr-request` skill of `sentimony/agentic-workflow`, and `REVIEW_SKILLS_REF` pinned a commit
+there.
 
 Published comments show readiness first: a plain label, the state in bold and a colored mark
 after it (`Readiness: **Ready** $\color{green}✓$`, `Readiness: **Ready with fixes** $\color{orange}✓$`,
@@ -31,8 +33,17 @@ and a Used footer. Neither comment kind has Markdown headings: a section name is
 own (`**Review usage**` and the section names inside Details). Headings that the reviewer's draft
 holds in Details are rewritten as bold lines.
 
+The verdict table has the four verdicts of request-review, then the open finding counts:
+`| Requirements | Scope | Code | Risk | Critical | Important | Minor |`. The agent dispatches a fresh
+reviewer subagent and reports its `independence` under Coverage. A review with an `UNASSESSED`
+verdict is `Not ready`: pre-validation sends such a draft back to the agent once, and the published
+readiness is `Not ready` whatever the draft says. The prompt also asks for `Not ready` when a
+changed file was not read or the review was not independent; the workflow does not check those two
+yet. Reviews posted up to v0.0.20 keep the three-axis table `| Intent | System | Craft | ...`, and
+the gate and the completion step read both forms.
+
 The footer reads, for example:
-`Used: <sub>model</sub> `claude-sonnet-5-5 medium` · <sub>skill</sub> `cr-request` <sup>[0.0.23](https://www.skills.sh/sentimony/agentic-workflow/cr-request)</sup> · <sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.18](https://github.com/sentimony/github-workflows/commit/<sha>)</sup> · `143,575 tokens` · `$0.1645``.
+`Used: <sub>model</sub> `claude-sonnet-5-5 medium` · <sub>skill</sub> `request-review` <sup>[0.0.20](https://www.skills.sh/sentimony/skills/request-review)</sup> · <sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.18](https://github.com/sentimony/github-workflows/commit/<sha>)</sup> · `143,575 tokens` · `$0.1645``.
 The labels `model`, `skill` and `workflow` are subscripts and the linked versions superscripts;
 model and effort share one code span, and tokens and cost are code spans of their own. Without
 usage data the model, tokens and cost are omitted.
@@ -70,7 +81,7 @@ the workflow parses stays English: the `Readiness:` line and its three states, t
 verdicts (`PASS`, `FINDINGS`, `UNASSESSED`), the severity names, the finding IDs, the section names,
 the `Used:` footer and the merged summary. The texts that trusted steps render (the deferral reply
 and the deferred issue the completion step creates) are fixed English strings, whatever the review's
-language. The `cr-request` skill has no matching rule.
+language. The `request-review` skill has no matching rule.
 
 The CI-finished run and the PR-opened run of the same head do not cancel each other: the
 `workflow_run` run waits for a still-running run of that head and then ends as skipped when the head
@@ -88,7 +99,8 @@ the reviewer's internal draft retains its validated contract. The workflow itsel
 draft's signature and, when the model's is missing or invalid, the Next step line, closes an
 unclosed Details block, and, when the draft still fails its structural validation, asks the
 model once to fix the listed errors before publish. History and cycle summaries continue to read
-earlier review formats: the `Used:` forms of v0.0.13-v0.0.17, the bold line `**Readiness: X**`, the
+earlier review formats: the `Used:` forms of v0.0.13-v0.0.17, the `cr-request` footers and
+signatures up to v0.0.20, the bold line `**Readiness: X**`, the
 `## Readiness: X` heading, `Readiness: **X**` without a mark, and the `Reviewed with:` signatures.
 
 ### Contract
@@ -133,8 +145,9 @@ Set repository variables in the caller repository; the callee reads that context
    `0*[1-9][0-9]*`. Leading zeroes are accepted. An invalid value fails even on manual runs.
 2. `CLAUDE_REVIEW_MODEL`: empty defaults to `claude-sonnet-5-5`.
 3. `CLAUDE_REVIEW_EFFORT`: empty defaults to `medium`; allowed values are `low`, `medium`, `high`.
-4. `REVIEW_SKILLS_REF`: optional full commit SHA pin for the review skills; empty selects
-   the latest released tag.
+4. `REVIEW_SKILLS_REF`: optional full commit SHA of `sentimony/skills` that pins the
+   request-review skill; empty selects the Latest release. Up to v0.0.20 it pinned a commit of
+   `sentimony/agentic-workflow`: clear or replace such a value when moving the pin to v0.0.21.
 
 At most one `auto-review-rounds-<number>` PR label may set a positive integer override for
 the repository round limit. Invalid or multiple matching labels fail the gate. A manual

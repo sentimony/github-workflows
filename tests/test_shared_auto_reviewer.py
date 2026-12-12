@@ -258,7 +258,7 @@ class DraftTest(unittest.TestCase):
             root = Path(tmp)
             (root/'actions.json').write_text(json.dumps(draft))
             low=r'$\color{green}◎$ Low'
-            (root/'body.md').write_text('| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | FINDINGS | '+counts+' |\n- '+low+' R2-F1 [`src/a.py:1`](url) issue\n')
+            (root/'body.md').write_text('| Requirements | Scope | Code | Risk | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- | --- |\n| PASS | PASS | FINDINGS | PASS | '+counts+' |\n- '+low+' R2-F1 [`src/a.py:1`](url) issue\n')
             (root/'comments.json').write_text(json.dumps([{'path':'src/a.py','line':1,'body':low+' R2-F1 - issue'}]))
             env = {**os.environ, 'REPO':'owner/repo', 'NUMBER':'42', 'HEAD_SHA':'a'*40,
                    'ACTIONS_FILE':str(root/'actions.json'), 'BODY_FILE':str(root/'body.md'), 'COMMENTS_FILE':str(root/'comments.json')}
@@ -274,7 +274,7 @@ class DraftTest(unittest.TestCase):
             root = Path(tmp)
             (root/'actions.json').write_text(json.dumps(draft))
             counts = [int(severity == name) for name in ('Critical', 'Important', 'Minor')]
-            (root/'body.md').write_text('| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | FINDINGS | '+' | '.join(map(str,counts))+' |\n'+body_line+'\n')
+            (root/'body.md').write_text('| Requirements | Scope | Code | Risk | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- | --- |\n| PASS | PASS | FINDINGS | PASS | '+' | '.join(map(str,counts))+' |\n'+body_line+'\n')
             (root/'comments.json').write_text(json.dumps([{'path':'src/a.py','line':1,'body':comment_body}]))
             env = {**os.environ, 'REPO':'owner/repo', 'NUMBER':'42', 'HEAD_SHA':'a'*40,
                    'ACTIONS_FILE':str(root/'actions.json'), 'BODY_FILE':str(root/'body.md'), 'COMMENTS_FILE':str(root/'comments.json')}
@@ -333,7 +333,7 @@ class DraftTest(unittest.TestCase):
             env={**os.environ,'REPO':'owner/repo','NUMBER':'42','HEAD_SHA':'a'*40,'ACTIONS_FILE':str(root/'actions.json'),
                  'BODY_FILE':str(root/'body.md'),'COMMENTS_FILE':str(root/'comments.json')}
             for row,ok in (('0 | 0 | 1',True),('0 | 0 | 0',False)):
-                (root/'body.md').write_text('| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | PASS | '+row+' |\n')
+                (root/'body.md').write_text('| Requirements | Scope | Code | Risk | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- | --- |\n| PASS | PASS | PASS | PASS | '+row+' |\n')
                 p=subprocess.run(['bash','-eo','pipefail','-c',run],env=env,capture_output=True,text=True)
                 self.assertEqual(p.returncode==0,ok,p.stderr)
 
@@ -404,7 +404,7 @@ class LedgerTest(unittest.TestCase):
         self.assertIn('Reviewed with: `cr-request` `v0.0.11` skill',body)
 
     def test_footers_without_durations_keep_the_ledger_and_have_no_duration(self):
-        for footer in (USED_EXAMPLE,USED_V0_0_17_EXAMPLE):
+        for footer in (USED_EXAMPLE,USED_CR_REQUEST_EXAMPLE,USED_V0_0_17_EXAMPLE):
             with self.subTest(footer=footer):
                 result,trace,body=self.run_ledger(signature=footer)
                 self.assertEqual(result.returncode,0,result.stderr)
@@ -530,9 +530,13 @@ class DeferTest(unittest.TestCase):
             self.assertEqual(sum(x['method']=='POST' and x['endpoint']=='repos/owner/repo/issues' for x in trace),1)
             self.assertEqual(sum(x['method']=='POST' and x['endpoint'].endswith('/replies') for x in trace),2)
             # Completed actions do not erase an unassessed axis or a separate not-ready gap.
-            for readiness,axis in [('Not ready','PASS'),('not ready','UNASSESSED'),('Ready with fixes','UNASSESSED'),('ready with fixes','UNASSESSED')]:
-                with self.subTest(readiness=readiness,axis=axis):
-                    table=('| Intent | System | Craft | Critical | Important | Minor |\n'
+            for readiness,axis,four in [(r,a,f) for r,a in [('Not ready','PASS'),('not ready','UNASSESSED'),('Ready with fixes','UNASSESSED'),('ready with fixes','UNASSESSED')] for f in (True,False)]:
+                with self.subTest(readiness=readiness,axis=axis,four=four):
+                    # The four request-review verdicts (v0.0.21) and the three axes of earlier reviews.
+                    table=('| Requirements | Scope | Code | Risk | Critical | Important | Minor |\n'
+                           '| --- | --- | --- | --- | --- | --- | --- |\n'
+                           f'| PASS | PASS | {axis} | PASS | 0 | 0 | 0 |\n') if four else (
+                           '| Intent | System | Craft | Critical | Important | Minor |\n'
                            '| --- | --- | --- | --- | --- | --- |\n'
                            f'| PASS | {axis} | PASS | 0 | 0 | 0 |\n')
                     (root/'state.json').write_text(json.dumps({'origin':origin,'thread':thread}))
@@ -712,13 +716,17 @@ class ResolverRunTest(unittest.TestCase):
         self.completion_keeps_public_form('Readiness: **Ready with fixes** '+FIXES_MARK,'Readiness: **Ready** '+READY_MARK,USED_EXAMPLE)
         self.assertNotIn('orange',self.state()['body'])
 
+    def test_completion_updates_the_readiness_of_a_request_review_table(self):
+        table='| Requirements | Scope | Code | Risk | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- | --- |\n| PASS | PASS | PASS | PASS | 0 | 0 | 0 |'
+        self.completion_keeps_public_form('Readiness: **Ready with fixes** '+FIXES_MARK,'Readiness: **Ready** '+READY_MARK,USED_EXAMPLE,table)
+
     def test_completion_updates_the_readiness_heading(self):
         self.completion_keeps_public_form('## Readiness: Ready with fixes','## Readiness: Ready')
 
-    def completion_keeps_public_form(self, before, after, footer=None):
+    def completion_keeps_public_form(self, before, after, footer=None, table=None):
         footer=footer or USED_OLD_EXAMPLE
         self.reset(addressed=True)
-        table='| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | PASS | 0 | 0 | 0 |'
+        table=table or '| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | PASS | 0 | 0 | 0 |'
         (self.root/'post.md').write_text(before+'\n\n'+table+'\n\n<details><summary>Details</summary>\n\nEvidence\n\n</details>\n\n'+footer+'\n')
         result=self.run_step('Publish review actions',GH_TOKEN='fixture-publisher',PHASE='PREPARE',STAGE='prepare')
         self.assertEqual(result.returncode,0,result.stderr)
@@ -1054,25 +1062,28 @@ class PublicationFailureTest(unittest.TestCase):
 
 USED_OLD_EXAMPLE = 'Used: `cr-request` <sup>[0.0.16](https://www.skills.sh/sentimony/agentic-workflow/cr-request)</sup> · `auto-reviewer-shared` <sup>[0.0.4](https://github.com/sentimony/github-workflows)</sup> · `claude-sonnet-5-5 medium` · `0 min 49 sec` · `202,629 tokens` · `$0.1634`'
 # The v0.0.18 footer: no durations, labels in <sub>, linked versions in <sup>, tokens and cost as code spans.
-USED_EXAMPLE = ('Used: <sub>model</sub> `claude-sonnet-5-5 medium` · <sub>skill</sub> `cr-request` <sup>[0.0.16](https://www.skills.sh/sentimony/agentic-workflow/cr-request)</sup>'
+USED_EXAMPLE = ('Used: <sub>model</sub> `claude-sonnet-5-5 medium` · <sub>skill</sub> `request-review` <sup>[0.0.16](https://www.skills.sh/sentimony/skills/request-review)</sup>'
                 ' · <sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.4](https://github.com/sentimony/github-workflows)</sup> · `202,629 tokens` · `$0.1634`')
 READY_MARK = r'$\color{green}✓$'
 FIXES_MARK = r'$\color{orange}✓$'
 NOT_READY_MARK = r'$\color{red}✗$'
 # The v0.0.17 footer: no durations, plain versions, tokens and cost without code spans.
+# The v0.0.18-v0.0.20 footer with the cr-request skill, before request-review (v0.0.21).
+USED_CR_REQUEST_EXAMPLE = USED_EXAMPLE.replace('`request-review` <sup>[0.0.16](https://www.skills.sh/sentimony/skills/request-review)',
+                                               '`cr-request` <sup>[0.0.16](https://www.skills.sh/sentimony/agentic-workflow/cr-request)')
 USED_V0_0_17_EXAMPLE = ('Used: model `claude-sonnet-5-5 medium` · skill `cr-request` [0.0.16](https://www.skills.sh/sentimony/agentic-workflow/cr-request)'
                 ' · workflow `shared-auto-reviewer` [v0.0.4](https://github.com/sentimony/github-workflows) · 202,629 tokens · $0.1634')
 
 
 class PublicPresentationTest(unittest.TestCase):
-    def render(self, readiness='Ready', ref='v0.0.4', usage=True, reversed_footer=False, details='<details open><summary>Details</summary>', full=False, evidence='Full evidence.', extra_before='', extra_after='', row='| PASS | PASS | PASS | 0 | 0 | 0 |', workflow_version=None, workflow_sha=None, workflow_newest=None):
-        signature=f'Reviewed with: `shared-auto-reviewer.yaml` `{ref}` workflow · `cr-request` `v0.0.16` skill · In `0 min 49 sec`'
+    def render(self, readiness='Ready', ref='v0.0.4', usage=True, reversed_footer=False, details='<details open><summary>Details</summary>', full=False, evidence='Full evidence.', extra_before='', extra_after='', row='| PASS | PASS | PASS | PASS | 0 | 0 | 0 |', workflow_version=None, workflow_sha=None, workflow_newest=None):
+        signature=f'Reviewed with: `shared-auto-reviewer.yaml` `{ref}` workflow · `request-review` `v0.0.16` skill · In `0 min 49 sec`'
         if usage:
             signature+=' · `claude-sonnet-5-5` `medium` · `202,629 tokens` · `$0.1634`'
         footer=[signature,'Next step: `/verify -> /finalize squash`']
         if reversed_footer: footer.reverse()
         marker='<!-- claude-review sha='+('a'*40)+' -->'
-        table='| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n'+row
+        table='| Requirements | Scope | Code | Risk | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- | --- |\n'+row
         body=marker+'\n\n'+extra_before+table+'\n\n**Readiness:** '+readiness+'\n\n'+details+'\n\n'+evidence+'\n\n</details>\n\n'+extra_after+'\n'.join(footer)+'\n'
         script=step('Validate review body')
         fragment=script[script.index('# The Next step line loses'):script.index('# GitHub rejects review bodies over')]
@@ -1171,7 +1182,7 @@ class PublicPresentationTest(unittest.TestCase):
                 result,body,_,_=self.render(ref=ref,usage=False)
                 self.assertEqual(result.returncode,0,result.stderr)
                 self.assertEqual(body.rstrip().splitlines()[-1],
-                                 'Used: <sub>skill</sub> `cr-request` <sup>[0.0.16](https://www.skills.sh/sentimony/agentic-workflow/cr-request)</sup>'
+                                 'Used: <sub>skill</sub> `request-review` <sup>[0.0.16](https://www.skills.sh/sentimony/skills/request-review)</sup>'
                                  ' · <sub>workflow</sub> `shared-auto-reviewer` <sup>['+ref+'](https://github.com/sentimony/github-workflows)</sup>')
                 self.assertNotIn('tokens',body)
                 self.assertNotIn('Next step:',body)
@@ -1200,7 +1211,7 @@ class PublicPresentationTest(unittest.TestCase):
         self.assertEqual(used,USED_EXAMPLE)
         for forbidden in (' min ',' sec','ci `'):
             self.assertNotIn(forbidden,used)
-        for expected in ('<sub>model</sub> `claude-sonnet-5-5 medium`','<sub>skill</sub> `cr-request` <sup>[0.0.16](',
+        for expected in ('<sub>model</sub> `claude-sonnet-5-5 medium`','<sub>skill</sub> `request-review` <sup>[0.0.16](',
                          '<sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.4](',' · `202,629 tokens` · `$0.1634`'):
             self.assertIn(expected,used)
 
@@ -1263,7 +1274,7 @@ class FooterTest(unittest.TestCase):
         start=script.index("tail2=$(tr -d")
         end=script.index('          # The Next step line loses') if '          # The Next step line loses' in script else script.index('# The Next step line loses')
         fragment=script[start:end]
-        signature='Reviewed with: `shared-auto-reviewer.yaml` `v0.0.3` workflow · `cr-request` `v0.0.11` skill · In `3 min 12 sec`'
+        signature='Reviewed with: `shared-auto-reviewer.yaml` `v0.0.3` workflow · `request-review` `v0.0.11` skill · In `3 min 12 sec`'
         accepts=['Next step: `/cr-received` · 4 findings to rule on','Next step: none','Next step: none · nothing to rule on','Next step: `/verify docs/plans/x.md` -> `/finalize` squash','Next step: `/verify` -> `/finalize` squash','Next step: `/cr-received PR #16`']
         accepts += ['Next step: `/verify -> /finalize squash`',
                     'Next step: `/verify docs/plans/x.md -> /finalize squash`']
@@ -1280,7 +1291,8 @@ class FooterTest(unittest.TestCase):
                 path.write_bytes(body.encode())
                 result=subprocess.run(['bash','-c','fail() { exit 1; }\n'+fragment],env={**os.environ,'BODY_FILE':str(path),'VERSION':'0.0.11','WORKFLOW_IDENTITY':'shared-auto-reviewer.yaml@v0.0.3'},capture_output=True,text=True)
                 self.assertEqual(result.returncode,0,result.stderr)
-            for body in [signature.replace('skill ·','skill·')+'\n'+accepts[0]+'\n',signature+'\nextra\n'+accepts[0]+'\n']:
+            for body in [signature.replace('skill ·','skill·')+'\n'+accepts[0]+'\n',signature+'\nextra\n'+accepts[0]+'\n',
+                         signature.replace('`request-review`','`cr-request`')+'\n'+accepts[0]+'\n']:
                 path.write_text(body)
                 result=subprocess.run(['bash','-c','fail() { exit 1; }\n'+fragment],env={**os.environ,'BODY_FILE':str(path),'VERSION':'0.0.11','WORKFLOW_IDENTITY':'shared-auto-reviewer.yaml@v0.0.3'},capture_output=True,text=True)
                 self.assertNotEqual(result.returncode,0)
@@ -1296,7 +1308,7 @@ class FooterTest(unittest.TestCase):
             for ref,expected_identity,accepted in cases:
                 with self.subTest(ref=ref,identity=expected_identity):
                     prefix=f'`shared-auto-reviewer.yaml` `{ref}` workflow · ' if ref is not None else ''
-                    path.write_text('Reviewed with: '+prefix+'`cr-request` `v0.0.16` skill · In `0 min 39 sec`\nNext step: `/verify -> /finalize squash`\n')
+                    path.write_text('Reviewed with: '+prefix+'`request-review` `v0.0.16` skill · In `0 min 39 sec`\nNext step: `/verify -> /finalize squash`\n')
                     env={**os.environ,'BODY_FILE':str(path),'VERSION':'0.0.16','WORKFLOW_IDENTITY':expected_identity}
                     result=subprocess.run(['bash','-c',fragment],env=env,capture_output=True,text=True)
                     self.assertEqual(result.returncode==0,accepted,result.stderr)
@@ -1316,7 +1328,7 @@ class FooterTest(unittest.TestCase):
         fragment='fail() { exit 1; }\n'+script[script.index('tail2=$(tr -d'):script.index('# The Next step line loses')]
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'body'
-            path.write_text('Reviewed with: `shared-auto-reviewer.yaml` `1a0e98e59aa772bb4c0b77d2dc4d2f9c6110e04e` workflow · `cr-request` `v0.0.16` skill · In `0 min 55 sec` · `claude-sonnet-5-5` `medium` · `289,723 tokens` · `$0.3138`\nNext step: `/verify -> /finalize squash`\n')
+            path.write_text('Reviewed with: `shared-auto-reviewer.yaml` `1a0e98e59aa772bb4c0b77d2dc4d2f9c6110e04e` workflow · `request-review` `v0.0.16` skill · In `0 min 55 sec` · `claude-sonnet-5-5` `medium` · `289,723 tokens` · `$0.3138`\nNext step: `/verify -> /finalize squash`\n')
             env={**os.environ,'BODY_FILE':str(path),'VERSION':'0.0.16','WORKFLOW_IDENTITY':'shared-auto-reviewer.yaml@1a0e98e59aa772bb4c0b77d2dc4d2f9c6110e04e'}
             result=subprocess.run(['bash','-c',fragment],env=env,capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
@@ -1324,7 +1336,7 @@ class FooterTest(unittest.TestCase):
     def test_signature_accepts_recorded_usage_only_in_its_format(self):
         script=step('Validate review body')
         fragment='fail() { exit 1; }\n'+script[script.index('tail2=$(tr -d'):script.index('# The Next step line loses')]
-        base='Reviewed with: `shared-auto-reviewer.yaml` `v0.0.3` workflow · `cr-request` `v0.0.11` skill · In `3 min 12 sec`'
+        base='Reviewed with: `shared-auto-reviewer.yaml` `v0.0.3` workflow · `request-review` `v0.0.11` skill · In `3 min 12 sec`'
         accepts=[base,base+' · `claude-sonnet-5-5` `medium` · `132,478 tokens` · `$0.1452`',
                  base+' · `claude-fable-5-1[1m]` `high` · `1 tokens` · `$12.0000`',
                  base+' · `claude-sonnet-5-5` `low` · `0 tokens` · `$0.0000`']
@@ -1361,11 +1373,13 @@ class ReadinessTest(unittest.TestCase):
 
     def test_summary_row_counts_and_strict_grammar(self):
         presentation=PublicPresentationTest()
-        result,_,_,_=presentation.render(row='| FINDINGS | PASS | UNASSESSED | 1 | 2 | 3 |',full=True)
+        result,_,_,_=presentation.render(row='| FINDINGS | PASS | UNASSESSED | PASS | 1 | 2 | 3 |',full=True)
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn('summary=Critical 1, Important 2, Minor 3; Ready\n',result.outputs)
+        # The UNASSESSED verdict publishes Not ready whatever readiness the draft gave.
+        self.assertIn('summary=Critical 1, Important 2, Minor 3; Not ready\n',result.outputs)
         self.assertIn('state=failure\n',result.outputs)
-        for row in ('| PASS | PASS | OK | 0 | 0 | 0 |','| PASS | PASS | PASS | 0 | 0 | x |','| PASS | PASS | PASS | 0 | 0 |'):
+        for row in ('| PASS | PASS | PASS | OK | 0 | 0 | 0 |','| PASS | PASS | PASS | PASS | 0 | 0 | x |',
+                    '| PASS | PASS | PASS | PASS | 0 | 0 |','| PASS | PASS | PASS | 0 | 0 | 0 |'):
             with self.subTest(row=row):
                 result,body,_,_=presentation.render(row=row,full=True)
                 self.assertNotEqual(result.returncode,0)
@@ -1549,7 +1563,7 @@ class UsageRecordTest(unittest.TestCase):
     def run_duration(self, execution, model='claude-sonnet-5-5', effort='medium', raw=None, version='0.0.11', elapsed=125, workflow_ref='v0.0.3'):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); (root/'.auto-reviewer').mkdir()
-            sig=f'Reviewed with: `shared-auto-reviewer.yaml` `{workflow_ref}` workflow · `cr-request` `v{version}` skill'
+            sig=f'Reviewed with: `shared-auto-reviewer.yaml` `{workflow_ref}` workflow · `request-review` `v{version}` skill'
             (root/'.auto-reviewer/review.md').write_text('<!-- m -->\nbody\n\n'+sig+'\nNext step: `/cr-received PR #1`\n')
             env={**os.environ,'START':'0','SIGNATURE':sig,'SEP':' · ','USAGE_MODEL':model,'USAGE_EFFORT':effort,'BODY_FILE_PATH':'.auto-reviewer/review.md','NUMBER':'1'}
             if execution is not None:
@@ -1562,28 +1576,28 @@ class UsageRecordTest(unittest.TestCase):
     def test_usage_is_appended_to_the_signature(self):
         result={'type':'result','total_cost_usd':0.43215,'usage':{'input_tokens':100,'output_tokens':20,'cache_creation_input_tokens':3,'cache_read_input_tokens':900},'modelUsage':{}}
         line=self.run_duration([{'type':'system'},result])
-        self.assertEqual(line,'Reviewed with: `shared-auto-reviewer.yaml` `v0.0.3` workflow · `cr-request` `v0.0.11` skill · In `2 min 5 sec` · `claude-sonnet-5-5` `medium` · `1,023 tokens` · `$0.4321`')
+        self.assertEqual(line,'Reviewed with: `shared-auto-reviewer.yaml` `v0.0.3` workflow · `request-review` `v0.0.11` skill · In `2 min 5 sec` · `claude-sonnet-5-5` `medium` · `1,023 tokens` · `$0.4321`')
 
     def test_exact_requested_footer_example(self):
         usage={'type':'result','total_cost_usd':0.3138,'usage':{'input_tokens':289723}}
         line=self.run_duration([usage], version='0.0.16', elapsed=55,
                                workflow_ref='1a0e98e59aa772bb4c0b77d2dc4d2f9c6110e04e')
-        self.assertEqual(line,'Reviewed with: `shared-auto-reviewer.yaml` `1a0e98e59aa772bb4c0b77d2dc4d2f9c6110e04e` workflow · `cr-request` `v0.0.16` skill · In `0 min 55 sec` · `claude-sonnet-5-5` `medium` · `289,723 tokens` · `$0.3138`')
+        self.assertEqual(line,'Reviewed with: `shared-auto-reviewer.yaml` `1a0e98e59aa772bb4c0b77d2dc4d2f9c6110e04e` workflow · `request-review` `v0.0.16` skill · In `0 min 55 sec` · `claude-sonnet-5-5` `medium` · `289,723 tokens` · `$0.3138`')
         workflow=WORKFLOW.read_text()
-        self.assertEqual(workflow.count('Reviewed with: `shared-auto-reviewer.yaml` `${{ steps.workflow_identity.outputs.ref }}` workflow · `cr-request` `v${{ steps.skill.outputs.version }}` skill'),2)
+        self.assertEqual(workflow.count('Reviewed with: `shared-auto-reviewer.yaml` `${{ steps.workflow_identity.outputs.ref }}` workflow · `request-review` `v${{ steps.skill.outputs.version }}` skill'),2)
         self.assertIn('Next step: `/verify -> /finalize squash`',workflow)
 
     def test_missing_or_unreadable_usage_leaves_duration_only(self):
-        duration='Reviewed with: `shared-auto-reviewer.yaml` `v0.0.3` workflow · `cr-request` `v0.0.11` skill · In `2 min 5 sec`'
+        duration='Reviewed with: `shared-auto-reviewer.yaml` `v0.0.3` workflow · `request-review` `v0.0.11` skill · In `2 min 5 sec`'
         self.assertEqual(self.run_duration(None),duration)
         self.assertEqual(self.run_duration([],raw='not json'),duration)
         self.assertEqual(self.run_duration([{'type':'system'}]),duration)
         self.assertEqual(self.run_duration([{'type':'result','usage':{}}]),duration)
 
 class DeterministicTrailerTest(unittest.TestCase):
-    SIG='Reviewed with: `shared-auto-reviewer.yaml` `v0.0.6` workflow · `cr-request` `v0.0.11` skill'
+    SIG='Reviewed with: `shared-auto-reviewer.yaml` `v0.0.6` workflow · `request-review` `v0.0.11` skill'
     NEXT='Next step: `/verify -> /finalize squash`'
-    TABLE='| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | PASS | %s | %s | %s |'
+    TABLE='| Requirements | Scope | Code | Risk | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- | --- |\n| PASS | PASS | PASS | PASS | %s | %s | %s |'
 
     def finish(self, trailer, counts=(0,0,0)):
         body='<!-- m -->\n'+self.TABLE%counts+'\n\n**Readiness:** Ready\n\n<details><summary>Details</summary>\n\nEvidence.\n\n</details>\n'+trailer
@@ -1656,7 +1670,7 @@ def step_env(name):
 
 class RetryTest(unittest.TestCase):
     LOW = r'$\color{green}◎$ Low'
-    TABLE = '| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | FINDINGS | 0 | 0 | 1 |'
+    TABLE = '| Requirements | Scope | Code | Risk | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- | --- |\n| PASS | PASS | FINDINGS | PASS | 0 | 0 | 1 |'
 
     def body(self, details_close='</details>', details_open='<details><summary>Details</summary>', readiness='**Readiness:** Not ready'):
         return ('<!-- m -->\n\n' + self.TABLE + '\n\n' + readiness + '\n\n' + details_open + '\n\n- ' + self.LOW
@@ -1699,6 +1713,22 @@ class RetryTest(unittest.TestCase):
                 output, error = self.precheck(body)
                 self.assertEqual(output, 'error=true\n')
                 self.assertIn('review body structure', error)
+
+    def test_unassessed_verdict_with_a_better_readiness_requests_a_retry(self):
+        unassessed = self.TABLE.replace('| PASS | 0 | 0 | 1 |', '| UNASSESSED | 0 | 0 | 1 |')
+        for readiness, retried in (('Ready', True), ('Ready with fixes', True), ('ready', True), ('Not ready', False)):
+            with self.subTest(readiness=readiness):
+                body = self.body(readiness='**Readiness:** ' + readiness).replace(self.TABLE, unassessed)
+                output, error = self.precheck(body)
+                self.assertEqual(output, 'error=true\n' if retried else '')
+                if retried:
+                    self.assertIn('an UNASSESSED verdict requires the readiness Not ready', error)
+
+    def test_three_axis_table_of_earlier_versions_requests_a_retry(self):
+        old = '| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | FINDINGS | 0 | 0 | 1 |'
+        output, error = self.precheck(self.body().replace(self.TABLE, old))
+        self.assertEqual(output, 'error=true\n')
+        self.assertIn('valid Summary table', error)
 
     def test_precheck_agrees_with_the_publish_renderer_on_details_counts(self):
         for details_close in ('</details>', ''):
@@ -1897,7 +1927,8 @@ class SummaryParserTest(unittest.TestCase):
         start=script.index("blocking=$(awk -F'|'")
         end=script.index('# Count unresolved prior blockers',start)
         fragment=script[start:end]+'\nprintf "%s" "$blocking"\n'
-        cases=[('| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | FINDINGS | PASS | 1 | 2 | 9 |',3),
+        cases=[('| Requirements | Scope | Code | Risk | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- | --- |\n| PASS | FINDINGS | PASS | PASS | 1 | 2 | 9 |',3),
+               ('| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | FINDINGS | PASS | 1 | 2 | 9 |',3),
                ('| Critical | Important | Minor |\n| --- | --- | --- |\n| 2 | 4 | 8 |',6),
                ('| Severity | Count |\n| --- | --- |\n| Critical | 3 |\n| Important | 5 |\n| Minor | 6 |',8)]
         for table,expected in cases:
@@ -2333,9 +2364,9 @@ sys.exit(2)
         triggers=workflow.get('on',workflow.get('true',{}))
         self.assertIn('CI (${{ needs.gate.outputs.ci_jobs }}) is green', agent['with']['prompt'])
         self.assertNotIn('CI (validate) is green', agent['with']['prompt'])
-        install=step('Install cr-request skill')
+        install=step('Install request-review skill')
         self.assertIn('REVIEW_SKILLS_REF',install)
-        self.assertIn('v[0-9]',install)
+        self.assertIn('releases/latest',install)
 
 class MergedSummaryTest(unittest.TestCase):
     def test_summary_job_is_isolated_and_closed_only(self):
@@ -2501,15 +2532,17 @@ class SummaryRunTest(unittest.TestCase):
         base='https://github.com/sentimony/github-workflows'
         marked=USED_EXAMPLE.replace('[v0.0.4]('+base+')','[v0.0.17]('+base+'/commit/'+'d'*40+') → [v0.0.18]('+base+'/releases/tag/v0.0.18)')
         self.assertNotEqual(marked,USED_EXAMPLE)
-        # The footers of v0.0.17, v0.0.18 and the marked v0.0.19 form all feed the usage table.
+        # The footers of v0.0.17, v0.0.18 to v0.0.20 (cr-request), the marked v0.0.19 form and
+        # request-review (v0.0.21) all feed the usage table.
         reviews=[self.with_signature(self.review(101,None),USED_V0_0_17_EXAMPLE),
                  self.with_signature(self.review(102,None),USED_EXAMPLE),
-                 self.with_signature(self.review(103,None),marked)]
+                 self.with_signature(self.review(103,None),marked),
+                 self.with_signature(self.review(104,None),USED_CR_REQUEST_EXAMPLE)]
         runs={'200':{'status':'completed','run_started_at':'2026-11-10T00:00:00Z','updated_at':'2026-11-10T00:05:51Z'}}
         state,_=self.run_summary({'reviews':reviews,'runs':runs},identity={'WORKFLOW_VERSION':'v0.0.17','WORKFLOW_SHA':'d'*40,
                                  'WORKFLOW_REF_NAME':'d'*40,'WORKFLOW_NEWEST':'v0.0.18'})
         body=state['comments'][0]['body']
-        for n in (1,2,3):
+        for n in (1,2,3,4):
             self.assertIn('| '+str(n)+' | `claude-sonnet-5-5 medium` | `5 min 51 sec` | `202,629` | `$0.16` |',body)
         self.assertEqual(body.rstrip().splitlines()[-1],'Used: <sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.17]('+base+'/commit/'+'d'*40
                          +') → [v0.0.18]('+base+'/releases/tag/v0.0.18)</sup>')
@@ -2828,10 +2861,10 @@ class ReviewModelTest(unittest.TestCase):
 
 
 class ReviewSkillInstallTest(unittest.TestCase):
-    # Fake npx installs a tree chosen by INSTALL; fake git lists release tags.
+    # Fake npx installs a tree chosen by INSTALL; fake curl answers the Latest release redirect.
     NPX = """#!/bin/sh
 printf '%s\\n' "$@" > "$ROOT/npx_args"
-skill="$HOME/.claude/skills/cr-request"
+skill="$HOME/.claude/skills/request-review"
 mkdir -p "$HOME/.claude/skills" "$ROOT/outside"
 printf -- '---\\nmetadata:\\n  version: "9.9.9"\\n---\\n' > "$ROOT/outside/SKILL.md"
 case "$INSTALL" in
@@ -2839,44 +2872,53 @@ case "$INSTALL" in
   dirlink) ln -s "$ROOT/outside" "$skill" ;;
   filelink) mkdir -p "$skill"; ln -s "$ROOT/outside/SKILL.md" "$skill/SKILL.md" ;;
   empty) mkdir -p "$skill"; : > "$skill/SKILL.md" ;;
-  noversion) mkdir -p "$skill"; printf -- '---\\nname: cr-request\\n---\\n' > "$skill/SKILL.md" ;;
-  *) mkdir -p "$skill"; printf -- '---\\nmetadata:\\n  version: "0.0.11"\\n---\\n' > "$skill/SKILL.md" ;;
+  noversion) mkdir -p "$skill"; printf -- '---\\nname: request-review\\n---\\n' > "$skill/SKILL.md" ;;
+  *) mkdir -p "$skill"; printf -- '---\\nmetadata:\\n  version: "0.0.20"\\n---\\n' > "$skill/SKILL.md" ;;
 esac
 """
-    GIT = """#!/bin/sh
-printf '%s\\trefs/tags/v0.0.9\\n%s\\trefs/tags/v0.0.10\\n%s\\trefs/tags/latest\\n' \\
-  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb cccccccccccccccccccccccccccccccccccccccc
+    CURL = """#!/bin/sh
+printf '%s\\n' "$@" > "$ROOT/curl_args"
+[ "$LATEST" = fail ] && exit 22
+printf '%s' "$LATEST"
 """
+    SOURCE = 'https://github.com/sentimony/skills'
 
-    def install(self, mode='ok', ref=''):
+    def install(self, mode='ok', ref='', latest=SOURCE + '/releases/tag/v0.0.123'):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / 'home').mkdir()
-            for name, body in (('npx', self.NPX), ('git', self.GIT)):
+            for name, body in (('npx', self.NPX), ('curl', self.CURL)):
                 (root / name).write_text(body)
                 (root / name).chmod(0o755)
             env = {**os.environ, 'HOME': str(root / 'home'), 'ROOT': str(root), 'INSTALL': mode,
                    'PATH': str(root) + os.pathsep + os.environ['PATH'], 'REVIEW_SKILLS_REF': ref,
-                   'SOURCE': 'https://github.com/sentimony/agentic-workflow',
-                   'GITHUB_OUTPUT': str(root / 'output')}
-            result = subprocess.run(['bash', '-e', '-c', step('Install cr-request skill')], cwd=root,
+                   'SOURCE': self.SOURCE, 'LATEST': latest, 'GITHUB_OUTPUT': str(root / 'output')}
+            result = subprocess.run(['bash', '-e', '-c', step('Install request-review skill')], cwd=root,
                                     env=env, capture_output=True, text=True)
             args = (root / 'npx_args').read_text().splitlines() if (root / 'npx_args').exists() else []
             output = (root / 'output').read_text() if (root / 'output').exists() else ''
             return result, args, output
 
-    def test_latest_release_tag_is_installed_through_skl_x(self):
+    def test_latest_release_is_installed_through_skl_x(self):
         result, args, output = self.install()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(args, ['-y', '--prefer-online', 'skl-x@latest', 'add',
-                                'https://github.com/sentimony/agentic-workflow/tree/v0.0.10',
-                                '-s', 'cr-request', '-a', 'claude-code', '-g', '-y', '-m', 'sm'])
-        self.assertEqual(output, 'version=0.0.11\n')
+                                'https://github.com/sentimony/skills/tree/v0.0.123',
+                                '-s', 'request-review', '-a', 'claude-code', '-g', '-y', '-m', 'sm'])
+        self.assertEqual(output, 'version=0.0.20\n')
+
+    def test_latest_release_lookup_failure_installs_nothing(self):
+        for latest in ('fail', '', self.SOURCE + '/releases', self.SOURCE + '/releases/tag/latest'):
+            with self.subTest(latest=latest):
+                result, args, output = self.install(latest=latest)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('::error::', result.stdout)
+                self.assertEqual((args, output), ([], ''))
 
     def test_pinned_commit_is_installed(self):
-        result, args, _ = self.install(ref='d' * 40)
+        result, args, _ = self.install(ref='d' * 40, latest='fail')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('https://github.com/sentimony/agentic-workflow/tree/' + 'd' * 40, args)
+        self.assertIn('https://github.com/sentimony/skills/tree/' + 'd' * 40, args)
 
     def test_invalid_pin_installs_nothing(self):
         result, args, _ = self.install(ref='main')
@@ -2903,7 +2945,7 @@ printf '%s\\trefs/tags/v0.0.9\\n%s\\trefs/tags/v0.0.10\\n%s\\trefs/tags/latest\\
         self.assert_rejected('empty', 'no SKILL.md or it is empty')
 
     def test_missing_version_rejected(self):
-        self.assert_rejected('noversion', 'No version in the cr-request SKILL.md')
+        self.assert_rejected('noversion', 'No version in the request-review SKILL.md')
 
 class LanguageRuleTest(unittest.TestCase):
     @staticmethod
@@ -2925,6 +2967,14 @@ class LanguageRuleTest(unittest.TestCase):
         self.assertLess(prompt.index('language of the PR description'),prompt.index('language of the PR title'))
         self.assertLess(prompt.index('language of the PR title'),prompt.index('write English'))
 
+    def test_prompt_requires_a_dispatched_reviewer_and_not_ready_gaps(self):
+        prompt=' '.join(self.prompt().split())
+        for expected in ('Run the request-review skill','Dispatch a fresh reviewer subagent with the Agent tool',
+                         'do not review the change yourself in its place','`independence`',
+                         'The readiness is Not ready when any verdict is UNASSESSED, when a file in diff.patch was not read, or when `independence` is not `independent`'):
+            self.assertIn(expected,prompt)
+        self.assertNotIn('cr-request',prompt)
+
     def test_the_parsed_frame_stays_english(self):
         prompt=' '.join(self.prompt().split())
         frame=prompt[prompt.index('Everything this workflow parses stays in English'):]
@@ -2932,7 +2982,7 @@ class LanguageRuleTest(unittest.TestCase):
                          'the severity names','the finding IDs','the bold section names','the two closing lines'):
             self.assertIn(expected,frame[:600])
         # The fixed frame lines are specified in English by the prompt itself.
-        for line in ('**Readiness:** Ready, Ready with fixes, or Not ready','| Intent | System | Craft | Critical | Important | Minor |'):
+        for line in ('**Readiness:** Ready, Ready with fixes, or Not ready','| Requirements | Scope | Code | Risk | Critical | Important | Minor |'):
             self.assertIn(line,prompt)
 
     def test_a_review_with_translated_prose_keeps_its_frame_and_publishes(self):

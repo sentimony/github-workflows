@@ -1,6 +1,6 @@
 name: Shared Auto Reviewer
 
-# Posts a cr-request PR review as the `reviewer` input (default yngwald) on each open, non-draft, same-repo PR with green CI.
+# Posts a request-review PR review as the `reviewer` input (default yngwald) on each open, non-draft, same-repo PR with green CI.
 # Automatic repeats need a new head and prior Critical/Important findings, up to the effective
 # limit (10 by default); a request for the reviewer or dispatch bypasses that count. The read-only agent
 # writes review transport files. Only trusted publish steps receive the reviewer PAT to post the
@@ -219,7 +219,7 @@ jobs:
 
 
           # Footer patterns of published reviews: the Reviewed with signature and the Used line.
-          reviewed_with=r'^Reviewed with: (?:(?:`(?:auto-reviewer(?:-shared)?|shared-auto-reviewer)\.yaml@[A-Za-z0-9][A-Za-z0-9._/-]*`|`(?:auto-reviewer(?:-shared)?|shared-auto-reviewer)\.yaml` `[A-Za-z0-9][A-Za-z0-9._/-]*`) workflow · )?(?:`cr-request@v[0-9.]+`|`cr-request` `v[0-9.]+`|`/cr-request` [^\n]+) skill · In `?'
+          reviewed_with=r'^Reviewed with: (?:(?:`(?:auto-reviewer(?:-shared)?|shared-auto-reviewer)\.yaml@[A-Za-z0-9][A-Za-z0-9._/-]*`|`(?:auto-reviewer(?:-shared)?|shared-auto-reviewer)\.yaml` `[A-Za-z0-9][A-Za-z0-9._/-]*`) workflow · )?(?:`cr-request@v[0-9.]+`|`(?:cr-request|request-review)` `v[0-9.]+`|`/cr-request` [^\n]+) skill · In `?'
           reviewed_duration_re=re.compile(reviewed_with+r'([0-9]+) min ([0-9]+) sec`?(?: · .*)?$',re.M)
           used_duration_re=re.compile(r'^Used: `cr-request` <sup>\[[0-9.]+\]\(https://www\.skills\.sh/sentimony/agentic-workflow/cr-request\)</sup> · `auto-reviewer-shared` <sup>\[(?:[A-Za-z0-9][A-Za-z0-9._/-]*|# v[0-9]+\.[0-9]+\.[0-9]+)\]\(https://github\.com/sentimony/github-workflows(?:/commit/[0-9a-f]{40})?\)</sup> · (?:`[a-z0-9][a-z0-9._:/-]*(?:\[[a-z0-9]+\])? (?:low|medium|high)` · )?(?:ci `(?:[0-9]+ min [0-9]+|0) sec` · model )?`([0-9]+) min ([0-9]+) sec`(?: · .*)?$',re.M)
           # The whole path, from the start of the triggering CI run to publication.
@@ -229,7 +229,7 @@ jobs:
           used_usage_re=re.compile(r'^Used: model `([a-z0-9][a-z0-9._:/-]*(?:\[[a-z0-9]+\])?) (low|medium|high)` · skill `cr-request` \[[0-9.]+\]\(https://www\.skills\.sh/sentimony/agentic-workflow/cr-request\) · workflow `shared-auto-reviewer` \[[^\]\n]+\]\(https://github\.com/sentimony/github-workflows(?:/commit/[0-9a-f]{40})?\) · ([0-9]+(?:,[0-9]{3})*) tokens · \$([0-9]+\.[0-9]{4})$',re.M)
           # The v0.0.18 footer has the same parts and groups: the labels in <sub>, the versions in <sup>,
           # tokens and cost as code spans.
-          used_markup_usage_re=re.compile(r'^Used: <sub>model</sub> `([a-z0-9][a-z0-9._:/-]*(?:\[[a-z0-9]+\])?) (low|medium|high)` · <sub>skill</sub> `cr-request` <sup>\[[0-9.]+\]\(https://www\.skills\.sh/sentimony/agentic-workflow/cr-request\)</sup> · <sub>workflow</sub> `shared-auto-reviewer` <sup>\[[^\]\n]+\]\(https://github\.com/sentimony/github-workflows(?:/commit/[0-9a-f]{40})?\)(?: → \[v[0-9]+\.[0-9]+\.[0-9]+\]\(https://github\.com/sentimony/github-workflows/releases/tag/v[0-9]+\.[0-9]+\.[0-9]+\))?</sup> · `([0-9]+(?:,[0-9]{3})*) tokens` · `\$([0-9]+\.[0-9]{4})`$',re.M)
+          used_markup_usage_re=re.compile(r'^Used: <sub>model</sub> `([a-z0-9][a-z0-9._:/-]*(?:\[[a-z0-9]+\])?) (low|medium|high)` · <sub>skill</sub> `(?:cr-request|request-review)` <sup>\[[0-9.]+\]\(https://www\.skills\.sh/sentimony/(?:agentic-workflow/cr-request|skills/request-review)\)</sup> · <sub>workflow</sub> `shared-auto-reviewer` <sup>\[[^\]\n]+\]\(https://github\.com/sentimony/github-workflows(?:/commit/[0-9a-f]{40})?\)(?: → \[v[0-9]+\.[0-9]+\.[0-9]+\]\(https://github\.com/sentimony/github-workflows/releases/tag/v[0-9]+\.[0-9]+\.[0-9]+\))?</sup> · `([0-9]+(?:,[0-9]{3})*) tokens` · `\$([0-9]+\.[0-9]{4})`$',re.M)
           disposition_re=re.compile(r'<!--\s*cr-received-disposition:v1\s+(\{.*?\})\s*-->',re.S)
           repo=number=reviewer=prefix=None
 
@@ -867,7 +867,8 @@ jobs:
                 | awk '/^<details>/ {skip = 1} /^<\/details>/ {skip = 0; next} skip {next}
                   /^### / {on = ($0 ~ /^### Summary[[:space:]]*$/); seen = 1; next} on || !seen')
               # The one-row table: the data row two lines under its header, the counts from column 5 or,
-              # in reviews posted before the verdicts moved first, column 2. Rows of `Severity | Count`,
+              # in reviews posted before the verdicts moved first, column 2; column 6 under the four
+              # request-review verdicts (v0.0.21). Rows of `Severity | Count`,
               # the vertical table of older reviews, still count for open PRs.
               blocking=$(awk -F'|' '
                 row == 2 {
@@ -875,6 +876,7 @@ jobs:
                   row = 0; next
                 }
                 row == 1 { row = 2; next }
+                /^\| *Requirements *\| *Scope *\| *Code *\| *Risk *\| *Critical *\| *Important *\|/ { row = 1; col = 6; next }
                 /^\| *Intent *\| *System *\| *Craft *\| *Critical *\| *Important *\|/ { row = 1; col = 5; next }
                 /^\| *Critical *\| *Important *\| *Minor *\|/ { row = 1; col = 2; next }
                 /^\| *(Critical|Important) *\| *[0-9]+ *\|/ { s += $3 }
@@ -1102,35 +1104,37 @@ jobs:
 
       # User scope: the prepare step removed every .claude/ from the checkout, and the action restores
       # .claude/ from the base branch only on pull_request events, not on workflow_run or dispatch.
-      # The reviewer skill comes from a released tag, never from the PR head under review: the newest
-      # vX.Y.Z tag, so the signature names the latest released cr-request, unless the
-      # REVIEW_SKILLS_REF repo variable pins a full commit SHA.
-      # Latest-release lookup preserves the requested upstream behavior; use the variable for a pin.
+      # The reviewer skill comes from a released tag, never from the PR head under review: the Latest
+      # release of sentimony/skills, so the signature names the latest released request-review, unless
+      # the REVIEW_SKILLS_REF repo variable pins a full commit SHA of that repository. The Latest
+      # release, not the highest tag: the repository keeps older v1.x tags without the skill.
       # Owner accepts the moving skl-x@latest installer; the /tree/<ref> source keeps the skill pinned.
-      # No post-install ref check: cr-request versions do not follow the repository tags (AGENTS.md).
-      - name: Install cr-request skill
+      # No post-install ref check: request-review versions do not follow the repository tags (AGENTS.md).
+      - name: Install request-review skill
         id: skill
         env:
-          SOURCE: https://github.com/sentimony/agentic-workflow
+          SOURCE: https://github.com/sentimony/skills
           REVIEW_SKILLS_REF: ${{ vars.REVIEW_SKILLS_REF }}
         run: |
           if [ -n "$REVIEW_SKILLS_REF" ]; then
             [[ "$REVIEW_SKILLS_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::REVIEW_SKILLS_REF must be a full commit SHA"; exit 1; }
             ref="$REVIEW_SKILLS_REF"
           else
-            ref=$(git ls-remote --tags --refs "$SOURCE" \
-              | sed -nE 's#^[0-9a-f]{40}[[:space:]]+refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$#\1#p' | sort -V | tail -n 1)
-            test -n "$ref" || { echo "::error::No vX.Y.Z tag in $SOURCE"; exit 1; }
+            # The Latest release page redirects to its tag; no token is needed for a public repository.
+            latest=$(curl -fsSI -o /dev/null -w '%{redirect_url}' "$SOURCE/releases/latest") \
+              || { echo "::error::Could not read the Latest release of $SOURCE"; exit 1; }
+            ref=$(sed -nE 's#^.*/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$#\1#p' <<< "$latest")
+            test -n "$ref" || { echo "::error::No vX.Y.Z Latest release in $SOURCE"; exit 1; }
           fi
-          echo "cr-request source: $ref"
-          npx -y --prefer-online skl-x@latest add "$SOURCE/tree/$ref" -s cr-request -a claude-code -g -y -m sm
-          skill=~/.claude/skills/cr-request
+          echo "request-review source: $ref"
+          npx -y --prefer-online skl-x@latest add "$SOURCE/tree/$ref" -s request-review -a claude-code -g -y -m sm
+          skill=~/.claude/skills/request-review
           # The installed skill must be a plain copy: no link may lead outside it.
-          [ -d "$skill" ] && [ ! -L "$skill" ] || { echo "::error::cr-request is not installed as a directory"; exit 1; }
-          [ -z "$(find "$skill" -type l -print -quit)" ] || { echo "::error::cr-request contains a symbolic link"; exit 1; }
-          test -s "$skill/SKILL.md" || { echo "::error::cr-request has no SKILL.md or it is empty"; exit 1; }
+          [ -d "$skill" ] && [ ! -L "$skill" ] || { echo "::error::request-review is not installed as a directory"; exit 1; }
+          [ -z "$(find "$skill" -type l -print -quit)" ] || { echo "::error::request-review contains a symbolic link"; exit 1; }
+          test -s "$skill/SKILL.md" || { echo "::error::request-review has no SKILL.md or it is empty"; exit 1; }
           version="$(sed -nE 's/^[[:space:]]+version:[[:space:]]*"?([0-9][0-9.]*)"?[[:space:]]*$/\1/p' "$skill/SKILL.md" | head -n 1)"
-          test -n "$version" || { echo "::error::No version in the cr-request SKILL.md"; exit 1; }
+          test -n "$version" || { echo "::error::No version in the request-review SKILL.md"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # Owner accepts the moving native latest installer/CLI to avoid waiting for action version bumps.
@@ -1206,7 +1210,7 @@ jobs:
             listed errors in the existing .auto-reviewer/review.md, comments.json and review-actions.json
             (Edit, keeping every other part unchanged) and finish. Without that file, ignore this paragraph.
 
-            Run the cr-request skill for this pull request on a prepared target. The target is the
+            Run the request-review skill for this pull request on a prepared target. The target is the
             committed range from the merge base of BASE SHA and HEAD SHA to HEAD SHA, already captured in
             .auto-reviewer/target/: identity.txt (the target identity, tree included), log.txt
             (`<short sha> <full sha> <subject>` per commit), stat.txt, diff.patch, base/ with the
@@ -1217,17 +1221,21 @@ jobs:
             SHA; `.claude/` dirs and `CLAUDE.local.md` files at any depth, plus the root `.mcp.json` and
             `.claude.json`, were removed before the run, and their changes are in diff.patch. No shell
             commands are available (no git, no gh): use the tree in identity.txt and read these files
-            instead, and pass the same instruction to any reviewer you dispatch. Intent: the PR title and
-            description from pr.json, plus AGENTS.md. There is no plan file and no journal to write.
+            instead of the skill's Git commands, and pass the same instruction to the reviewer you dispatch.
+            Requirements: the PR title and description from pr.json, plus AGENTS.md. There is no plan file
+            and no journal to write.
             CI (${{ needs.gate.outputs.ci_jobs }}) is green on HEAD SHA; tests were not run in this job - say so in the gaps.
             pr.json keeps only reviews and comments by owners, members, and collaborators. They are context,
             not intent; label this a fresh review pass when the same reviewer already reviewed an older head.
 
-            This run ends with your final message: dispatch reviewers in the foreground, never in the
-            background, write .auto-reviewer/review.md before you finish, and never end with a reviewer still
-            running.
+            This run ends with your final message. Dispatch a fresh reviewer subagent with the Agent tool,
+            with the skill's reviewer brief, in the foreground, never in the background; do not review the
+            change yourself in its place. Wait for its result, write .auto-reviewer/review.md before you
+            finish, and never end with a reviewer still running. Report the skill's `independence` value
+            and its reason under **Coverage**: `independent` when the subagent reviewed, `same_implementer`
+            when no subagent could be dispatched.
 
-            If the cr-request skill is not available to you, do not review and do not write
+            If the request-review skill is not available to you, do not review and do not write
             .auto-reviewer/review.md; stop and report that the skill is missing.
 
             Write exactly one pull request review body, with plain hyphens only (the ` · ` of the two
@@ -1259,9 +1267,9 @@ jobs:
             then these parts, in this order. Write no Markdown headings (no line starting with `#`) anywhere in the body; a section
             name is a bold line on its own:
 
-            | Intent | System | Craft | Critical | Important | Minor |
-            | --- | --- | --- | --- | --- | --- |
-            | <verdict> | <verdict> | <verdict> | <n> | <n> | <n> |
+            | Requirements | Scope | Code | Risk | Critical | Important | Minor |
+            | --- | --- | --- | --- | --- | --- | --- |
+            | <verdict> | <verdict> | <verdict> | <verdict> | <n> | <n> | <n> |
 
             **Readiness:** Ready, Ready with fixes, or Not ready, and nothing else on the line
 
@@ -1289,12 +1297,12 @@ jobs:
             [`<base7>...<head7>`](https://github.com/${{ github.repository }}/compare/<BASE SHA>...<HEAD SHA>)
             **Commits:** the commits from .auto-reviewer/target/log.txt, one line each, as
             - [`<short sha>`](https://github.com/${{ github.repository }}/commit/<full sha>) <subject>
-            and after 20 commits `and <n> more`. **Coverage:** how the review ran, the files read, what was
-            skipped, and the intent sources.
+            and after 20 commits `and <n> more`. **Coverage:** how the review ran (the dispatched reviewer and
+            the `independence` value), the files read, what was skipped, and the requirements sources.
 
             **Axis verdicts**
 
-            The reason for the readiness in one line, then one bullet per axis with its verdict and reasons; on
+            The reason for the readiness in one line, then one bullet per verdict with its reasons; on
             a fresh review pass, the status of each finding of the previous review by the same reviewer after them.
 
             **Set aside, open questions, and review gaps**
@@ -1305,7 +1313,12 @@ jobs:
 
             </details>
 
-            Each verdict is PASS, FINDINGS, or UNASSESSED. Use only the severities Critical, Important, and Minor;
+            The four verdicts are the skill's: Requirements is requirements/spec compliance, Scope is scope
+            compliance, Code is code/engineering quality, and Risk is risk/domain concerns. Each verdict is
+            PASS, FINDINGS, or UNASSESSED. The readiness is Not ready when any verdict is UNASSESSED, when a
+            file in diff.patch was not read, or when `independence` is not `independent`; a later step
+            rejects a draft with an UNASSESSED verdict and any other readiness.
+            Use only the severities Critical, Important, and Minor;
             the Critical, Important, and Minor counts are the open findings on this head: the findings of this
             pass plus every finding of the previous review that is still NOT_ADDRESSED, except one whose
             defer_decision is ACCEPTED. They must match review-actions.json (findings, and previous_findings
@@ -1354,7 +1367,7 @@ jobs:
             Write the signature without a duration; the workflow appends measured duration and usage
             in code spans afterwards.
             The signature line:
-            Reviewed with: `shared-auto-reviewer.yaml` `${{ steps.workflow_identity.outputs.ref }}` workflow · `cr-request` `v${{ steps.skill.outputs.version }}` skill
+            Reviewed with: `shared-auto-reviewer.yaml` `${{ steps.workflow_identity.outputs.ref }}` workflow · `request-review` `v${{ steps.skill.outputs.version }}` skill
           # Reads stay in the workspace and the installed skill, so injected PR text cannot steer the agent
           # to runner files or /proc and copy a token into the body. Grep and Glob are allowed bare: the
           # blockReadsOutsideWorkingDirectories setting, not a path rule, refuses them outside the
@@ -1382,7 +1395,7 @@ jobs:
           EXEC_FILE: ${{ steps.claude.outputs.execution_file }}
           USAGE_MODEL: ${{ steps.model.outputs.model }}
           USAGE_EFFORT: ${{ steps.model.outputs.effort }}
-          SIGNATURE: 'Reviewed with: `shared-auto-reviewer.yaml` `${{ steps.workflow_identity.outputs.ref }}` workflow · `cr-request` `v${{ steps.skill.outputs.version }}` skill'
+          SIGNATURE: 'Reviewed with: `shared-auto-reviewer.yaml` `${{ steps.workflow_identity.outputs.ref }}` workflow · `request-review` `v${{ steps.skill.outputs.version }}` skill'
           SEP: ' · '
           BODY_FILE_PATH: .auto-reviewer/review.md
         run: |
@@ -1439,7 +1452,7 @@ jobs:
               body += "\n\n</details>"
           if model_next is None:
               # Fallback from the Summary table counts and a plain Ready; only the model's reasoned choice is lost.
-              counts = re.search(r"^\| *Intent *\|[^\n]*\n[^\n]*\n\|[^|]*\|[^|]*\|[^|]*\| *([0-9]+) *\| *([0-9]+) *\| *([0-9]+) *\|", body, re.M)
+              counts = re.search(r"^\| *Requirements *\|[^\n]*\n[^\n]*\n\|[^|]*\|[^|]*\|[^|]*\|[^|]*\| *([0-9]+) *\| *([0-9]+) *\| *([0-9]+) *\|", body, re.M)
               ready = re.search(r"^\*\*Readiness:\*\* [Rr]eady\s*$", body, re.M)
               if counts and ready and sum(map(int, counts.groups())) == 0:
                   model_next = "Next step: `/verify -> /finalize squash`"
@@ -1581,7 +1594,7 @@ jobs:
                 r'^- ('+circle_re+r') (R[1-9][0-9]*-(?:[A-Za-z0-9_-]+-)?F[1-9][0-9]*) \[`([^`]+):[0-9]+`\]', report, re.M)]
             expected = [(f['severity'], f['original_id'], f['path']) for f in d['findings']]
             require(sorted(found) == sorted(expected), 'report findings differ from draft')
-            table = re.search(r'^\| *Intent *\| *System *\| *Craft *\| *Critical *\| *Important *\| *Minor *\|\s*\n[^\n]*\n\| *(?:PASS|FINDINGS|UNASSESSED) *\| *(?:PASS|FINDINGS|UNASSESSED) *\| *(?:PASS|FINDINGS|UNASSESSED) *\| *([0-9]+) *\| *([0-9]+) *\| *([0-9]+) *\|', report, re.M)
+            table = re.search(r'^\| *Requirements *\| *Scope *\| *Code *\| *Risk *\| *Critical *\| *Important *\| *Minor *\|\s*\n[^\n]*\n\| *(?:PASS|FINDINGS|UNASSESSED) *\| *(?:PASS|FINDINGS|UNASSESSED) *\| *(?:PASS|FINDINGS|UNASSESSED) *\| *(?:PASS|FINDINGS|UNASSESSED) *\| *([0-9]+) *\| *([0-9]+) *\| *([0-9]+) *\|', report, re.M)
             # Open on this head: this pass's findings and the carried NOT_ADDRESSED ones, minus accepted defers.
             open_findings = d['findings'] + [f for f in d['previous_findings'] if f['status'] == 'NOT_ADDRESSED' and f['defer_decision'] != 'ACCEPTED']
             require(table is not None and tuple(map(int, table.groups())) == tuple(sum(f['severity']==severity for f in open_findings) for severity in ('Critical','Important','Minor')), 'summary counts differ from draft')
@@ -1613,11 +1626,15 @@ jobs:
           if len(opening) != 1 or len(closing) != 1 or len(re.findall(r"<details\b", source, re.I)) != 1:
               raise SystemExit("review.md must contain exactly one Details block (one opening and one closing line)")
           preamble = source[:source.index(opening[0])]
-          if len(re.findall(r"^\*\*Readiness:\*\* (?:[Rr]eady with fixes|[Nn]ot ready|[Rr]eady)\s*$", preamble, re.M)) != 1:
+          readiness = re.findall(r"^\*\*Readiness:\*\* ([Rr]eady with fixes|[Nn]ot ready|[Rr]eady)\s*$", preamble, re.M)
+          if len(readiness) != 1:
               raise SystemExit("review.md must have exactly one Readiness line before the Details block")
-          row = r"\| *(?:PASS|FINDINGS|UNASSESSED) *\| *(?:PASS|FINDINGS|UNASSESSED) *\| *(?:PASS|FINDINGS|UNASSESSED) *\| *[0-9]+ *\| *[0-9]+ *\| *[0-9]+ *\|"
-          if len(re.findall(r"^\| *Intent *\| *System *\| *Craft *\| *Critical *\| *Important *\| *Minor *\|\s*\n\|[^\n]+\|\s*\n" + row, preamble, re.M)) != 1:
+          row = r"(\| *(?:PASS|FINDINGS|UNASSESSED) *\| *(?:PASS|FINDINGS|UNASSESSED) *\| *(?:PASS|FINDINGS|UNASSESSED) *\| *(?:PASS|FINDINGS|UNASSESSED) *)\| *[0-9]+ *\| *[0-9]+ *\| *[0-9]+ *\|"
+          tables = re.findall(r"^\| *Requirements *\| *Scope *\| *Code *\| *Risk *\| *Critical *\| *Important *\| *Minor *\|\s*\n\|[^\n]+\|\s*\n" + row, preamble, re.M)
+          if len(tables) != 1:
               raise SystemExit("review.md must have exactly one valid Summary table before the Details block")
+          if "UNASSESSED" in tables[0] and readiness[0].lower() != "not ready":
+              raise SystemExit("an UNASSESSED verdict requires the readiness Not ready")
           PY
           ); then
             errors+="review body structure: $(tail -n 1 <<< "$err")"$'\n'
@@ -1795,9 +1812,9 @@ jobs:
           [ "$head" = "$HEAD_SHA" ] || { post_status error "Superseded by a newer head"; exit 0; }
 
           fail() { post_status failure "$1"; exit 1; }
-          [[ "$VERSION" =~ ^[0-9][0-9.]*$ ]] || fail "No cr-request version from the review job"
+          [[ "$VERSION" =~ ^[0-9][0-9.]*$ ]] || fail "No request-review version from the review job"
           [ "$(head -n 1 "$BODY_FILE" | tr -d '\r')" = "$MARKER" ] || fail "The review body does not start with the marker"
-          # Validate the internal draft signature and trailing Next step (cr-request 0.0.6+).
+          # Validate the internal draft signature and trailing Next step.
           # A signature as the very last line is the older order for a REVIEW_SKILLS_REF override;
           # trusted rendering below replaces both lines in the public body.
           tail2=$(tr -d '\r' < "$BODY_FILE" | grep -v '^[[:space:]]*$' | tail -n 2 | sed 's/[[:space:]]*$//' || true)
@@ -1807,7 +1824,7 @@ jobs:
             || fail "Missing or invalid reusable workflow identity"
           workflow_ref="${WORKFLOW_IDENTITY#*@}"
           workflow_prefix="\`shared-auto-reviewer\\.yaml\` \`${workflow_ref//./\\.}\` workflow · "
-          signature_re="^Reviewed with: ${workflow_prefix}\`cr-request\` \`v${VERSION//./\\.}\` skill · In \`[0-9]+ min [0-9]+ sec\`( · \`[a-z0-9][a-z0-9._:/-]*(\\[[a-z0-9]+\\])?\` \`(low|medium|high)\` · \`(0|[1-9][0-9]?[0-9]?(,[0-9][0-9][0-9])*) tokens\` · \`\\\$[0-9]+\\.[0-9]{4}\`)?\$"
+          signature_re="^Reviewed with: ${workflow_prefix}\`request-review\` \`v${VERSION//./\\.}\` skill · In \`[0-9]+ min [0-9]+ sec\`( · \`[a-z0-9][a-z0-9._:/-]*(\\[[a-z0-9]+\\])?\` \`(low|medium|high)\` · \`(0|[1-9][0-9]?[0-9]?(,[0-9][0-9][0-9])*) tokens\` · \`\\\$[0-9]+\\.[0-9]{4}\`)?\$"
           # CI FooterTest executes this footer grammar against valid and invalid sample bodies.
           next_re="^Next step: (\`/[a-z0-9-]+( [^\`[:space:]]+)*\`( -> \`/[a-z0-9-]+\`( [a-z0-9-]+)?)?( · [^[:space:]].*)?|none( · [^[:space:]].*)?)\$"
           if [[ "$prev" =~ $signature_re ]] && [[ "$last" =~ $next_re ]]; then
@@ -1832,7 +1849,7 @@ jobs:
           signature = os.environ['REVIEW_SIGNATURE']
           footer = re.fullmatch(
               r'Reviewed with: `shared-auto-reviewer\.yaml` `([^`]+)` workflow · '
-              r'`cr-request` `v([0-9.]+)` skill · In `([0-9]+ min [0-9]+ sec)`'
+              r'`request-review` `v([0-9.]+)` skill · In `([0-9]+ min [0-9]+ sec)`'
               r'(?: · `([^`]+)` `(low|medium|high)` · `([0-9,]+ tokens)` · `(\$[0-9]+\.[0-9]{4})`)?',
               signature)
           if footer is None:
@@ -1898,16 +1915,20 @@ jobs:
           readiness_line = r'^\*\*Readiness:\*\* ([Rr]eady with fixes|[Nn]ot ready|[Rr]eady)'
           readiness = re.findall(readiness_line + r'\s*$', preamble, re.M)
           table = re.findall(
-              r'^\| *Intent *\| *System *\| *Craft *\| *Critical *\| *Important *\| *Minor *\|\s*\n'
+              r'^\| *Requirements *\| *Scope *\| *Code *\| *Risk *\| *Critical *\| *Important *\| *Minor *\|\s*\n'
               r'\|[^\n]+\|\s*\n\|[^\n]+\|', preamble, re.M)
           if len(readiness) != 1 or len(table) != 1:
               raise SystemExit('Expected one readiness line and summary table')
           lines = table[0].strip().split('\n')
           verdict = r' *(?:PASS|FINDINGS|UNASSESSED) *\|'
-          row = re.fullmatch(r'\|' + verdict * 3 + r' *([0-9]+) *\| *([0-9]+) *\| *([0-9]+) *\|', lines[-1].rstrip())
+          row = re.fullmatch(r'\|' + verdict * 4 + r' *([0-9]+) *\| *([0-9]+) *\| *([0-9]+) *\|', lines[-1].rstrip())
           if len(lines) != 3 or row is None:
               print('Invalid Summary table row', file=sys.stderr)
               sys.exit(3)
+          # An unassessed verdict never publishes a better readiness than Not ready; pre-validation
+          # already asked the agent to fix it, so a draft that still disagrees is corrected here.
+          if 'UNASSESSED' in lines[-1]:
+              readiness = ['Not ready']
           # Never silently discard report evidence outside the agreed visible layout.
           outside = preamble.replace(source.splitlines()[0], '', 1).replace(table[0], '', 1)
           outside = re.sub(readiness_line + r'[ \t]*$', '', outside, flags=re.M)
@@ -1926,8 +1947,8 @@ jobs:
           used = 'Used: '
           if model is not None:
               used += f'<sub>model</sub> `{model} {effort}` · '
-          used += ('<sub>skill</sub> `cr-request` '
-                   f'<sup>[{version}](https://www.skills.sh/sentimony/agentic-workflow/cr-request)</sup>'
+          used += ('<sub>skill</sub> `request-review` '
+                   f'<sup>[{version}](https://www.skills.sh/sentimony/skills/request-review)</sup>'
                    f' · {workflow_used(ref, workflow_version, workflow_sha, workflow_newest)}')
           if tokens is not None:
               used += f' · `{tokens}` · `{cost}`'
@@ -2328,12 +2349,13 @@ jobs:
                   post=Path(os.environ['POST_FILE'])
                   body=post.read_text(encoding='utf-8')
                   # Keep any independent readiness gap and any unassessed axis intact.
-                  assessed = re.search(r'^\| *Intent *\| *System *\| *Craft *\| *Critical *\| *Important *\| *Minor *\|\s*\n[^\n]*\n\| *(PASS|FINDINGS|UNASSESSED) *\| *(PASS|FINDINGS|UNASSESSED) *\| *(PASS|FINDINGS|UNASSESSED) *\|', body, re.M)
+                  # The four request-review verdicts (v0.0.21) or the three axes of earlier reviews.
+                  assessed = re.search(r'^\| *(?:Requirements *\| *Scope *\| *Code *\| *Risk|Intent *\| *System *\| *Craft) *\| *Critical *\| *Important *\| *Minor *\|\s*\n[^\n]*\n((?:\| *(?:PASS|FINDINGS|UNASSESSED) *){3,4})\|', body, re.M)
                   # Every public form stays readable: `Readiness: **X**` with a colored mark (v0.0.18),
                   # `**Readiness: X**` (v0.0.17), the `## Readiness: X` heading (v0.0.15-v0.0.16), `Readiness: **X**`
                   # and the draft's `**Readiness:** X`; the rewrite keeps the form, and the mark turns green.
                   readiness_re=r'^(?:\*\*Readiness:\*\* (?:[Rr]eady with fixes|[Rr]eady)|Readiness: \*\*(?:[Rr]eady with fixes|[Rr]eady)\*\* \$\\color\{(?:green|orange)\}✓\$|Readiness: \*\*(?:[Rr]eady with fixes|[Rr]eady)\*\*|## Readiness: (?:[Rr]eady with fixes|[Rr]eady)|\*\*Readiness: (?:[Rr]eady with fixes|[Rr]eady)\*\*)$'
-                  if assessed and 'UNASSESSED' not in assessed.groups() and re.search(readiness_re, body, re.M):
+                  if assessed and 'UNASSESSED' not in assessed[1] and re.search(readiness_re, body, re.M):
                       forms=[('## Readiness: Ready',r'^## Readiness: '),('**Readiness: Ready**',r'^\*\*Readiness: '),
                              (r'Readiness: **Ready** $\color{green}✓$',r'^Readiness: \*\*[^*\n]+\*\* \$'),
                              ('Readiness: **Ready**',r'^Readiness: \*\*')]

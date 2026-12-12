@@ -4,6 +4,32 @@ One version covers every workflow in this repository. Each version lists its cha
 per workflow, newest first. Callers pin the full SHA of the commit of a version, which its
 tag `vX.Y.Z` points to.
 
+## v0.0.21 - 2026-12-12
+
+### shared-auto-reviewer
+
+1. The review runs the `request-review` skill of `sentimony/skills` instead of `cr-request` of
+   `sentimony/agentic-workflow` (sentimony/github-workflows#40). The install step takes the Latest
+   release of `sentimony/skills` (its highest tag is an old `v1.x` without the skill), and
+   `REVIEW_SKILLS_REF` now pins a full commit SHA of `sentimony/skills`: a caller with a value
+   that points into `agentic-workflow` must clear or replace it. The signature and the `Used:`
+   footer name `request-review` and link its skills.sh page; history readers keep accepting the
+   `cr-request` signatures and footers.
+2. The verdict table has the four verdicts of request-review:
+   `| Requirements | Scope | Code | Risk | Critical | Important | Minor |` (before: `Intent`,
+   `System`, `Craft`). The pre-validation, the publish check, the fallback Next step and the
+   completion step read the new table; the gate and the completion step still read the three-axis
+   table of earlier reviews.
+3. An `UNASSESSED` verdict means `Not ready`. Pre-validation sends a draft with an `UNASSESSED`
+   verdict and any other readiness back to the agent once, and publish renders `Not ready` (red
+   mark, `failure` status) whatever the draft says (before: `Ready` with an unassessed axis
+   posted a green status).
+4. The prompt requires a fresh reviewer subagent dispatched with the Agent tool instead of a
+   self-review, asks for the skill's `independence` value under Coverage, and asks for `Not ready`
+   when a changed file was not read or the review was not independent. Only the `UNASSESSED` rule
+   is checked by the workflow so far; splitting large diffs and checking dispatch and coverage
+   follow in a later version.
+
 ## v0.0.20 - 2026-12-02
 
 ### shared-auto-reviewer

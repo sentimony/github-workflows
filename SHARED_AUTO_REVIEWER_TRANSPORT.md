@@ -88,6 +88,17 @@ unless a type below allows
 `null`. An empty array is valid. Text is data and is never interpolated into shell or
 used as an API directive. No state inferred from free-form prose authorizes a write.
 
+## Coverage lists
+
+The agent writes `.auto-reviewer/coverage.json` as exactly
+`{"read": ["<path>"], "unread": ["<path>"]}`, with every path of `.auto-reviewer/target/files.json`
+(the changed files, the new path of a rename) in one of the lists. The `Check coverage` step writes
+`.auto-reviewer/coverage-check.json`, which the agent cannot edit:
+`{"changed": <count>, "unread": ["<path>"], "problem": "<text or empty>"}`. A changed file that is
+missing from `read`, or that is in both lists, is unread; missing or malformed lists leave every
+file unread. The artifact carries only the check result to publish (`COVERAGE_FILE`), and a
+nonempty `unread` publishes `Not ready`.
+
 ## Agent draft: `schema_version=1`
 
 The reviewer writes one JSON object to the caller's exact output path. In CI that path

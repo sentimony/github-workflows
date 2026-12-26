@@ -168,11 +168,39 @@ class TransportTest(unittest.TestCase):
             self.assertIn(key,settings['prompt'])
         for name in ('Edit','Write'):
             self.assertIn(name+'(./.auto-reviewer/review-actions.json)',settings['claude_args'])
+            self.assertIn(name+'(./.auto-reviewer/coverage.json)',settings['claude_args'])
+        # Only the workflow writes the check result.
+        self.assertNotIn('coverage-check.json',settings['claude_args'])
         self.assertIn('--disallowedTools "Bash,',settings['claude_args'])
         upload=next(s for s in review['steps'] if str(s.get('uses','')).startswith('actions/upload-artifact@'))
         self.assertIn('.auto-reviewer/review-actions.json',upload['with']['path'])
         self.assertEqual(workflow['jobs']['publish']['env']['ACTIONS_FILE'],'review-out/review-actions.json')
+        self.assertIn('.auto-reviewer/coverage-check.json',upload['with']['path'])
+        self.assertEqual(workflow['jobs']['publish']['env']['COVERAGE_FILE'],'review-out/coverage-check.json')
         self.assertFalse(any(str(s.get('uses','')).startswith('actions/checkout@') for s in workflow['jobs']['publish']['steps']))
+
+class PrepareTargetTest(unittest.TestCase):
+    def test_changed_files_match_the_diff(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); repo=root/'repo'; repo.mkdir(); binary=root/'bin'; binary.mkdir()
+            (binary/'gh').write_text('#!/bin/sh\necho "{}"\n'); (binary/'gh').chmod(0o755)
+            env={**os.environ,'PATH':str(binary)+os.pathsep+os.environ['PATH'],'GIT_CONFIG_GLOBAL':'/dev/null',
+                 'GIT_AUTHOR_NAME':'t','GIT_AUTHOR_EMAIL':'t@example.com','GIT_COMMITTER_NAME':'t','GIT_COMMITTER_EMAIL':'t@example.com'}
+            git=lambda *args: subprocess.run(['git',*args],cwd=repo,env=env,check=True,capture_output=True,text=True).stdout.strip()
+            git('init','-q')
+            for name in ('old.txt','gone.txt','same.txt'): (repo/name).write_text(name+'\nline\n'*5)
+            git('add','.'); git('commit','-qm','base'); base=git('rev-parse','HEAD')
+            git('mv','old.txt','new.txt'); git('rm','-q','gone.txt')
+            (repo/'назва з пробілом.md').write_text('x\n'); (repo/'blob.bin').write_bytes(b'\0\1')
+            git('add','.'); git('commit','-qm','head'); head=git('rev-parse','HEAD')
+            env.update(BASE_SHA=base,HEAD_SHA=head,NUMBER='42',GITHUB_WORKSPACE=str(repo),GITHUB_REPOSITORY='owner/repo')
+            result=subprocess.run(['bash','-eo','pipefail','-c',step('Prepare review target')],cwd=repo,env=env,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            target=repo/'.auto-reviewer/target'
+            files=json.loads((target/'files.json').read_text(encoding='utf-8'))
+            self.assertEqual(sorted(files),sorted(['new.txt','gone.txt','назва з пробілом.md','blob.bin']))
+            self.assertEqual((target/'diff.patch').read_text().count('diff --git '),len(files))
+
 
 class ResolverBoundaryTest(unittest.TestCase):
     def test_isolated_job_permissions_and_transport(self):
@@ -1076,7 +1104,7 @@ USED_V0_0_17_EXAMPLE = ('Used: model `claude-sonnet-5-5 medium` · skill `cr-req
 
 
 class PublicPresentationTest(unittest.TestCase):
-    def render(self, readiness='Ready', ref='v0.0.4', usage=True, reversed_footer=False, details='<details open><summary>Details</summary>', full=False, evidence='Full evidence.', extra_before='', extra_after='', row='| PASS | PASS | PASS | PASS | 0 | 0 | 0 |', workflow_version=None, workflow_sha=None, workflow_newest=None):
+    def render(self, readiness='Ready', ref='v0.0.4', usage=True, reversed_footer=False, details='<details open><summary>Details</summary>', full=False, evidence='Full evidence.', extra_before='', extra_after='', row='| PASS | PASS | PASS | PASS | 0 | 0 | 0 |', workflow_version=None, workflow_sha=None, workflow_newest=None, unread=(), changed=30):
         signature=f'Reviewed with: `shared-auto-reviewer.yaml` `{ref}` workflow · `request-review` `v0.0.16` skill · In `0 min 49 sec`'
         if usage:
             signature+=' · `claude-sonnet-5-5` `medium` · `202,629 tokens` · `$0.1634`'
@@ -1089,7 +1117,8 @@ class PublicPresentationTest(unittest.TestCase):
         fragment=script[script.index('# The Next step line loses'):script.index('# GitHub rejects review bodies over')]
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp);(root/'draft').write_text(body)
-            env={**os.environ,'BODY_FILE':str(root/'draft'),'POST_FILE':str(root/'post'),'SIGNATURE':signature,'INTERNAL_SIGNATURE':signature,
+            (root/'coverage').write_text(json.dumps({'changed':changed,'unread':list(unread),'problem':''}))
+            env={**os.environ,'BODY_FILE':str(root/'draft'),'POST_FILE':str(root/'post'),'COVERAGE_FILE':str(root/'coverage'),'SIGNATURE':signature,'INTERNAL_SIGNATURE':signature,
                  'LAST_LINE':footer[-1]}
             env.pop('WORKFLOW_VERSION',None)
             env.pop('WORKFLOW_SHA',None)
@@ -1388,6 +1417,21 @@ class ReadinessTest(unittest.TestCase):
                 self.assertIn('state=failure',result.statuses)
                 self.assertIn('description=The review has no valid Summary table',result.statuses)
 
+    def test_unread_changed_file_publishes_not_ready_and_names_it(self):
+        presentation=PublicPresentationTest()
+        for readiness in ('Ready','Ready with fixes','Not ready'):
+            with self.subTest(readiness=readiness):
+                result,body,_,_=presentation.render(readiness=readiness,full=True,unread=['src/a.py','odd`\n@name.md'],changed=8)
+                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertIn('summary=Critical 0, Important 0, Minor 0; Not ready\n',result.outputs)
+                self.assertIn('state=failure\n',result.outputs)
+                self.assertIn('</summary>\n\n**Coverage check:** 2 of 8 changed files not reported as read: '
+                              '`src/a.py`, `odd??@name.md`\n\nFull evidence.',body)
+        result,body,_,_=presentation.render(full=True,unread=[f'f{i}' for i in range(23)])
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('`f19` and 3 more\n',body)
+        self.assertNotIn('`f20`',body)
+
     def test_prompt_and_state_use_capitalised_readiness(self):
         text=WORKFLOW.read_text(encoding='utf-8')
         self.assertIn('**Readiness:** Ready, Ready with fixes, or Not ready',text)
@@ -1676,7 +1720,7 @@ class RetryTest(unittest.TestCase):
         return ('<!-- m -->\n\n' + self.TABLE + '\n\n' + readiness + '\n\n' + details_open + '\n\n- ' + self.LOW
                 + ' R2-F1 [`src/a.py:1`](url) issue\n\n' + details_close + '\n')
 
-    def precheck(self, body, comment_id='R2-F1'):
+    def precheck(self, body, comment_id='R2-F1', coverage='{"read":["src/a.py","src/b.py"],"unread":[]}'):
         draft = {'schema_version':1, 'repository':'owner/repo', 'pr_number':42, 'head_sha':'a'*40,
                  'review_source_id':None, 'previous_findings':[],
                  'findings':[{'origin_review_id':None, 'original_id':'R2-F1', 'path':'src/a.py', 'severity':'Minor'}]}
@@ -1685,6 +1729,12 @@ class RetryTest(unittest.TestCase):
             (root/'.auto-reviewer/review.md').write_text(body)
             (root/'.auto-reviewer/review-actions.json').write_text(json.dumps(draft))
             (root/'.auto-reviewer/comments.json').write_text(json.dumps([{'path':'src/a.py','line':1,'body':self.LOW+' '+comment_id+' - issue'}]))
+            (root/'.auto-reviewer/target').mkdir()
+            (root/'.auto-reviewer/target/files.json').write_text('["src/a.py","src/b.py"]')
+            if coverage is not None: (root/'.auto-reviewer/coverage.json').write_text(coverage)
+            checked = subprocess.run(['bash','-e','-c',step('Check coverage')], cwd=root, capture_output=True, text=True)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+            self.unread = json.loads((root/'.auto-reviewer/coverage-check.json').read_text())['unread']
             output = root/'output'
             env = {**os.environ, **step_env('Pre-validate review draft'), 'NUMBER':'42', 'HEAD_SHA':'a'*40, 'REPO':'owner/repo',
                    'GITHUB_OUTPUT':str(output)}
@@ -1723,6 +1773,25 @@ class RetryTest(unittest.TestCase):
                 self.assertEqual(output, 'error=true\n' if retried else '')
                 if retried:
                     self.assertIn('an UNASSESSED verdict requires the readiness Not ready', error)
+
+    def test_coverage_lists_are_compared_with_the_changed_files(self):
+        ready = self.body(readiness='**Readiness:** Ready')
+        unread_error = 'a changed file not listed as read in coverage.json requires the readiness Not ready'
+        cases = [
+            ('all read', ready, '{"read":["src/b.py","src/a.py"],"unread":[]}', [], ''),
+            ('a path outside the diff is ignored', ready, '{"read":["src/a.py","src/b.py","x"],"unread":[]}', [], ''),
+            ('unread and Not ready', self.body(), '{"read":["src/a.py"],"unread":["src/b.py"]}', ['src/b.py'], ''),
+            ('unread and Ready', ready, '{"read":["src/a.py"],"unread":["src/b.py"]}', ['src/b.py'], unread_error),
+            ('in both lists', ready, '{"read":["src/a.py","src/b.py"],"unread":["src/b.py"]}', ['src/b.py'], unread_error),
+            ('in no list', self.body(), '{"read":["src/a.py"],"unread":[]}', ['src/b.py'], 'nowhere: ["src/b.py"]')]
+        cases += [(repr(bad), self.body(), bad, ['src/a.py','src/b.py'], 'coverage: coverage.json must be')
+                  for bad in (None, '', '[]', '{"read":[]}', '{"read":[1],"unread":[]}', '{"read":"src/a.py","unread":[]}')]
+        for name, body, coverage, unread, message in cases:
+            with self.subTest(case=name):
+                output, error = self.precheck(body, coverage=coverage)
+                self.assertEqual(self.unread, unread)
+                self.assertEqual(output, 'error=true\n' if message else '')
+                self.assertIn(message, error)
 
     def test_three_axis_table_of_earlier_versions_requests_a_retry(self):
         old = '| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | FINDINGS | 0 | 0 | 1 |'
@@ -1786,6 +1855,8 @@ class RetryTest(unittest.TestCase):
         after = names[names.index('claude_retry'):]
         self.assertIn('Add review duration', after)
         self.assertIn('Check inline comments', after)
+        self.assertIn('Check coverage', after)
+        self.assertLess(names.index('Check coverage'), names.index('precheck'))
 
 
 class TokenFilterTest(unittest.TestCase):
@@ -2971,7 +3042,7 @@ class LanguageRuleTest(unittest.TestCase):
         prompt=' '.join(self.prompt().split())
         for expected in ('Run the request-review skill','Dispatch a fresh reviewer subagent with the Agent tool',
                          'do not review the change yourself in its place','`independence`',
-                         'The readiness is Not ready when any verdict is UNASSESSED, when a file in diff.patch was not read, or when `independence` is not `independent`'):
+                         'The readiness is Not ready when any verdict is UNASSESSED, when coverage.json has an `unread` path, or when `independence` is not `independent`'):
             self.assertIn(expected,prompt)
         self.assertNotIn('cr-request',prompt)
 

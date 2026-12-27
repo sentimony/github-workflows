@@ -40,7 +40,8 @@ against `.github/workflows/auto-reviewer.yaml` with `--required-ci-job validate`
 
 ## Rules
 
-1. PRs are squash-merged, and the PR title becomes the commit title. Merging and tagging happen only on the owner's explicit request.
+1. PRs are squash-merged, and the PR title becomes the commit title. Merging and tagging happen only on
+   the owner's explicit request.
 2. Record a change to what callers run - `shared-auto-reviewer.yaml` and anything it executes at
    review time - in `CHANGELOG.md` under the next `## vX.Y.Z - YYYY-MM-DD` heading; versions take
    patch bumps. Service changes (CI, tests, the live install check, tag automation, docs, this

@@ -62,11 +62,11 @@ class ContractTest(unittest.TestCase):
 
     def test_new_caller_forms(self):
         token = CALLER.replace('AUTO_REVIEWER_YNGWALD: ${{ secrets.AUTO_REVIEWER_YNGWALD }}',
-                               'AUTO_REVIEWER_TOKEN: ${{ secrets.SO_UPSTARS_PR_TOKEN }}')
+                               'AUTO_REVIEWER_TOKEN: ${{ secrets.OCTO_REVIEWER_PR_TOKEN }}')
         self.assertEqual(self.check(caller=token).returncode, 0)
         both = CALLER.replace('    secrets:', '    secrets:\n      AUTO_REVIEWER_TOKEN: ${{ secrets.X }}')
         self.assertEqual(self.check(caller=both).returncode, 0)
-        jobs = CALLER.replace('required-ci-job: validate', 'required-ci-jobs: |\n        Lint\n        Unit tests\n      reviewer: so-upstars\n      review-changed-head: true')
+        jobs = CALLER.replace('required-ci-job: validate', 'required-ci-jobs: |\n        Lint\n        Unit tests\n      reviewer: octo-reviewer\n      review-changed-head: true')
         self.assertEqual(self.check(caller=jobs, expected=['Lint', 'Unit tests']).returncode, 0)
         comma = CALLER.replace('required-ci-job: validate', 'required-ci-jobs: Lint, Unit tests')
         self.assertEqual(self.check(caller=comma, expected=['Unit tests']).returncode, 0)
@@ -193,7 +193,7 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(len(examples), 3)
         for example, expected in zip(examples, (['validate'], ['check'], ['Lint', 'Unit tests'])):
             with self.subTest(expected=expected):
-                secret = ('AUTO_REVIEWER_TOKEN: ${{ secrets.SO_UPSTARS_PR_TOKEN }}'
+                secret = ('AUTO_REVIEWER_TOKEN: ${{ secrets.OCTO_REVIEWER_PR_TOKEN }}'
                           if 'Unit tests' in expected else
                           'AUTO_REVIEWER_YNGWALD: ${{ secrets.AUTO_REVIEWER_YNGWALD }}')
                 self.assertRegex(example + '\n', r'uses: sentimony/github-workflows/\.github/workflows/shared-auto-reviewer\.yaml@[0-9a-f]{40} # v\d+\.\d+\.\d+\n')

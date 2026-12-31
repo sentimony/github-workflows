@@ -1431,10 +1431,16 @@ class ReadinessTest(unittest.TestCase):
                 self.assertIn('state=failure\n',result.outputs)
                 self.assertIn('</summary>\n\n**Coverage check:** 2 of 8 changed files not reported as read: '
                               '`src/a.py`, `odd??@name.md`\n\nFull evidence.',body)
-        result,body,_,_=presentation.render(full=True,unread=[f'f{i}' for i in range(23)])
+        # Every name of a usual pull request is listed; the list stops at 8000 bytes.
+        paths=[f'src/components/feature/module-{i:02}.ts' for i in range(44)]
+        result,body,_,_=presentation.render(full=True,unread=paths,changed=44)
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertIn('`f19` and 3 more\n',body)
-        self.assertNotIn('`f20`',body)
+        self.assertIn(': '+', '.join(f'`{path}`' for path in paths)+'\n\nFull evidence.',body)
+        paths=['d'*3000+str(i) for i in range(5)]
+        result,body,_,_=presentation.render(full=True,unread=paths,changed=5)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn(f'`{paths[1]}` and 3 more\n',body)
+        self.assertNotIn(paths[2],body)
 
     def test_unread_path_cannot_form_a_service_marker(self):
         # A line separator and a bidi override follow the marker.
@@ -1445,7 +1451,10 @@ class ReadinessTest(unittest.TestCase):
         self.assertIn('`?!-- claude-review-ledger:v1 {} --???`',body)
 
     def test_missing_or_malformed_coverage_result_publishes_nothing(self):
-        for coverage in ('','[]','{}','{"changed":40,"unread":null}','{"changed":"40","unread":[]}','{"changed":1,"unread":[1]}'):
+        for coverage in ('','[]','{}','{"changed":40,"unread":null,"problem":""}','{"changed":"40","unread":[],"problem":""}',
+                         '{"changed":1,"unread":[1],"problem":""}','{"changed":40,"unread":[]}','{"changed":-1,"unread":[],"problem":""}',
+                         '{"changed":0,"unread":[],"problem":""}','{"changed":1,"unread":["a","b"],"problem":""}',
+                         '{"changed":40,"unread":["a"],"unread":[],"problem":""}','{"changed":40,"unread":[],"problem":"bad lists"}'):
             with self.subTest(coverage=coverage):
                 result,body,_,_=PublicPresentationTest().render(full=True,coverage=coverage)
                 self.assertNotEqual(result.returncode,0)
@@ -1813,6 +1822,23 @@ class RetryTest(unittest.TestCase):
                 self.assertEqual(self.unread, unread)
                 self.assertEqual(output, 'error=true\n' if message else '')
                 self.assertIn(message, error)
+
+    def test_coverage_check_runs_again_on_the_lists_of_the_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)/'.auto-reviewer'; (root/'target').mkdir(parents=True)
+            (root/'review.md').write_text(self.body())
+            def check(files, coverage):
+                (root/'target/files.json').write_text(json.dumps(files))
+                if coverage is not None: (root/'coverage.json').write_text(json.dumps(coverage))
+                result = subprocess.run(['bash','-e','-c',step('Check coverage')], cwd=tmp, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return json.loads((root/'coverage-check.json').read_text())
+            first = check(['a','b'], None)
+            self.assertEqual((first['changed'], first['unread']), (2, ['a','b']))
+            self.assertEqual(check(['a','b'], {'read':['a','b'],'unread':[]}), {'changed':2,'unread':[],'problem':''})
+            # Two names that became equal in files.json stay unread whatever the lists say.
+            same = 'bad'+chr(0xfffd)
+            self.assertEqual(check(['a',same,same], {'read':['a',same],'unread':[]}), {'changed':3,'unread':[same,same],'problem':''})
 
     def test_three_axis_table_of_earlier_versions_requests_a_retry(self):
         old = '| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | FINDINGS | 0 | 0 | 1 |'

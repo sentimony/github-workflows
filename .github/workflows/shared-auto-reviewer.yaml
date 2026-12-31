@@ -1570,6 +1570,8 @@ jobs:
               lists = {"read": [], "unread": []}
               problem = 'coverage.json must be {"read": [paths], "unread": [paths]}'
           read, reported = set(lists["read"]) - set(lists["unread"]), set(lists["read"]) | set(lists["unread"])
+          # Names that became equal in files.json (bytes that are not UTF-8) cannot be told apart: unread.
+          read -= {path for path in changed if changed.count(path) > 1}
           missing = [path for path in changed if path not in reported]
           if missing and not problem:
               problem = "coverage.json lists these changed files nowhere: " + json.dumps(missing)
@@ -1903,11 +1905,11 @@ jobs:
           # Exit 3 marks an invalid Summary row; the counts and readiness come back on stdout.
           rc=0
           parsed=$(python3 -I - <<'PYRENDER'
-          import json, os, re, sys
+          import os, re, sys
           from pathlib import Path
 
           sys.path.insert(0, os.path.join(os.environ['RUNNER_TEMP'], 'auto-reviewer'))
-          from auto_reviewer_lib import workflow_used
+          from auto_reviewer_lib import loads, workflow_used
 
           source = Path(os.environ['BODY_FILE']).read_text(encoding='utf-8').replace('\r', '')
           signature = os.environ['REVIEW_SIGNATURE']
@@ -1992,9 +1994,12 @@ jobs:
           # An unassessed verdict or an unread changed file never publishes a better readiness than Not
           # ready; pre-validation already asked the agent to fix it, so a draft that still disagrees is
           # corrected here.
-          coverage = json.loads(Path(os.environ['COVERAGE_FILE']).read_text(encoding='utf-8'))
-          if not (isinstance(coverage, dict) and type(coverage.get('changed')) is int and isinstance(coverage.get('unread'), list)
-                  and all(isinstance(path, str) for path in coverage['unread'])):
+          coverage = loads(Path(os.environ['COVERAGE_FILE']).read_text(encoding='utf-8'))
+          if not (isinstance(coverage, dict) and set(coverage) == {'changed', 'unread', 'problem'}
+                  and type(coverage['changed']) is int and isinstance(coverage['problem'], str)
+                  and isinstance(coverage['unread'], list) and all(isinstance(path, str) for path in coverage['unread'])
+                  and len(coverage['unread']) <= coverage['changed'] and coverage['changed'] > 0
+                  and (coverage['unread'] or not coverage['problem'])):
               raise SystemExit('Invalid coverage check result')
           unread = coverage['unread']
           if 'UNASSESSED' in lines[-1] or unread:
@@ -2031,9 +2036,16 @@ jobs:
           if unread:
               # A path is PR text: without backticks and unprintable characters it stays inside its code
               # span, and without angle brackets it cannot form a marker that later steps read.
-              shown = ', '.join('`' + ''.join(c if c.isprintable() and c not in '`<>' else '?' for c in path) + '`'
-                                for path in unread[:20])
-              more = f' and {len(unread) - 20} more' if len(unread) > 20 else ''
+              # The names share the body limit with the review and its ledger: they stop at 8000 bytes.
+              names, size = [], 0
+              for path in unread:
+                  name = '`' + ''.join(c if c.isprintable() and c not in '`<>' else '?' for c in path) + '`'
+                  size += len(name.encode()) + 2
+                  if size > 8000:
+                      break
+                  names.append(name)
+              shown = ', '.join(names)
+              more = f' and {len(unread) - len(names)} more' if len(names) < len(unread) else ''
               evidence = (f'**Coverage check:** {len(unread)} of {coverage["changed"]} changed files not reported as read: '
                           f'{shown}{more}\n\n{evidence}')
           # The label is plain, the state bold, and a colored mark follows it (a math span does not

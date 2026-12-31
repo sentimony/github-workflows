@@ -97,9 +97,9 @@ character) in one of the lists. The `Check coverage` step writes
 `.auto-reviewer/coverage-check.json`, which the agent cannot edit:
 `{"changed": <count>, "unread": ["<path>"], "problem": "<text or empty>"}`. A changed file that is
 missing from `read`, or that is in both lists, is unread; missing or malformed lists, a repeated key
-included, leave every file unread. The artifact carries only the check result to publish
-(`COVERAGE_FILE`): a nonempty `unread` publishes `Not ready`, and a missing or malformed result
-publishes no review, only the status `error`.
+included, leave every file unread. Changed files whose names became equal in `files.json` are unread
+too. The artifact carries only the check result to publish (`COVERAGE_FILE`): a nonempty `unread`
+publishes `Not ready`, and a missing or malformed result publishes no review, only the status `error`.
 
 ## Agent draft: `schema_version=1`
 

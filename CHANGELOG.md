@@ -4,6 +4,29 @@ One version covers every workflow in this repository. Each version lists its cha
 per workflow, newest first. Callers pin the full SHA of the commit of a version, which its
 tag `vX.Y.Z` points to.
 
+## v0.0.22 - 2026-12-31
+
+### shared-auto-reviewer
+
+1. The prompt says when a changed file counts as read: every hunk of it in `diff.patch` was read. A
+   file whose other lines were not opened is no coverage gap (before: "a file in diff.patch was not
+   read" could mean the whole file, and reviews with four `PASS` and no findings ended as
+   `Not ready`; sentimony/github-workflows#40).
+2. The workflow checks the coverage the reviewer reports. The target has the list of changed files
+   (`files.json`), the agent writes `coverage.json` with the paths read and not read, and a new step
+   compares the two. A changed file that is not listed as read means `Not ready`: pre-validation
+   sends the draft back once when the lists are missing, malformed or incomplete, or when the
+   readiness disagrees, and publish renders `Not ready` with a `Coverage check` line that names the
+   files (up to 8000 bytes of names, then the count of the rest). The lists are the reviewer's own
+   account: a file wrongly listed as read is not detected. Splitting large diffs and checking dispatch
+   follow in a later version.
+3. After an accepted defer or a verified fix, the completion step reads the readiness and the verdict
+   table above Details only: a quoted `Ready` line in the evidence cannot lift a `Not ready` review.
+4. The errors of a rejected draft are printed with workflow commands stopped, because they quote paths
+   of the pull request.
+5. Publish takes the review artifact only when the review job of the same attempt succeeded, so a re-run
+   cannot post the review of an earlier attempt.
+
 ## v0.0.21 - 2026-12-12
 
 ### shared-auto-reviewer

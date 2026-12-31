@@ -4,7 +4,7 @@ One version covers every workflow in this repository. Each version lists its cha
 per workflow, newest first. Callers pin the full SHA of the commit of a version, which its
 tag `vX.Y.Z` points to.
 
-## v0.0.22 - 2026-12-27
+## v0.0.22 - 2026-12-31
 
 ### shared-auto-reviewer
 

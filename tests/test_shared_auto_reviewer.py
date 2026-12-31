@@ -754,11 +754,20 @@ class ResolverRunTest(unittest.TestCase):
     def test_completion_updates_the_readiness_heading(self):
         self.completion_keeps_public_form('## Readiness: Ready with fixes','## Readiness: Ready')
 
-    def completion_keeps_public_form(self, before, after, footer=None, table=None):
+    def test_completion_reads_the_verdict_above_details_only(self):
+        quoted='Readiness: **Ready** '+READY_MARK+'\n\n| Requirements | Scope | Code | Risk | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- | --- |\n| PASS | PASS | PASS | PASS | 0 | 0 | 0 |'
+        self.completion_keeps_public_form('Readiness: **Ready with fixes** '+FIXES_MARK,'Readiness: **Ready** '+READY_MARK,USED_EXAMPLE,evidence=quoted)
+        self.assertIn('deferred_complete=true',(self.root/'output').read_text())
+        # An unread changed file published Not ready: a quoted Ready line does not lift it.
+        kept='Readiness: **Not ready** '+NOT_READY_MARK
+        self.completion_keeps_public_form(kept,kept,USED_EXAMPLE,evidence=quoted)
+        self.assertNotIn('deferred_complete=true',(self.root/'output').read_text())
+
+    def completion_keeps_public_form(self, before, after, footer=None, table=None, evidence='Evidence'):
         footer=footer or USED_OLD_EXAMPLE
         self.reset(addressed=True)
         table=table or '| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | PASS | 0 | 0 | 0 |'
-        (self.root/'post.md').write_text(before+'\n\n'+table+'\n\n<details><summary>Details</summary>\n\nEvidence\n\n</details>\n\n'+footer+'\n')
+        (self.root/'post.md').write_text(before+'\n\n'+table+'\n\n<details><summary>Details</summary>\n\n'+evidence+'\n\n</details>\n\n'+footer+'\n')
         result=self.run_step('Publish review actions',GH_TOKEN='fixture-publisher',PHASE='PREPARE',STAGE='prepare')
         self.assertEqual(result.returncode,0,result.stderr)
         self.request=json.loads(next(x.split('=',1)[1] for x in (self.root/'output').read_text().splitlines() if x.startswith('requests=')))
@@ -769,6 +778,7 @@ class ResolverRunTest(unittest.TestCase):
         self.assertTrue(body.startswith(after+'\n'))
         self.assertNotIn('Next step:',body)
         self.assertIn(footer,body)
+        self.assertIn('\n\n'+evidence+'\n\n</details>',body)
 
     def prepare(self,addressed=False):
         self.reset(addressed)
@@ -1770,6 +1780,7 @@ class RetryTest(unittest.TestCase):
             result = subprocess.run(['bash','-eo','pipefail','-c',step('Pre-validate review draft')], cwd=root, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             error = (root/'.auto-reviewer/retry-error.txt').read_text() if (root/'.auto-reviewer/retry-error.txt').exists() else ''
+            self.log = result.stdout
             return (output.read_text() if output.exists() else ''), error
 
     def test_precheck_uses_the_publish_actions_validator_verbatim(self):
@@ -1822,6 +1833,16 @@ class RetryTest(unittest.TestCase):
                 self.assertEqual(self.unread, unread)
                 self.assertEqual(output, 'error=true\n' if message else '')
                 self.assertIn(message, error)
+
+    def test_errors_are_printed_with_workflow_commands_stopped(self):
+        _, error = self.precheck(self.body(), coverage='{"read":["src/a.py"],"unread":[]}')
+        warning, stop, *printed, resume = self.log.splitlines()
+        self.assertTrue(warning.startswith('::warning::'))
+        token = stop.removeprefix('::stop-commands::')
+        self.assertRegex(token, r'^[0-9a-f]{32}$')
+        self.assertEqual(printed, error.splitlines())
+        self.assertIn('src/b.py', error)
+        self.assertEqual(resume, f'::{token}::')
 
     def test_coverage_check_runs_again_on_the_lists_of_the_retry(self):
         with tempfile.TemporaryDirectory() as tmp:

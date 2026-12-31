@@ -1705,7 +1705,11 @@ jobs:
             printf '%s' "$errors" > .auto-reviewer/retry-error.txt
             echo "error=true" >> "$GITHUB_OUTPUT"
             echo "::warning::The review draft failed pre-validation; retrying once"
+            # The errors quote paths and the draft: the runner ignores workflow commands in them.
+            stop="$(openssl rand -hex 16)"
+            echo "::stop-commands::$stop"
             printf '%s' "$errors"
+            echo "::$stop::"
           fi
 
       - uses: anthropics/claude-code-action@925afb53776cf1a2b738c6bdbed37b4d4000ef13 # v1
@@ -2438,22 +2442,26 @@ jobs:
                   for (f,_,_),p in zip(mapped,d['action_progress'])):
                   post=Path(os.environ['POST_FILE'])
                   body=post.read_text(encoding='utf-8')
+                  # The verdict stands above Details, where the evidence may quote another readiness or table.
+                  cut=body.find('<details'); cut=len(body) if cut<0 else cut
+                  head=body[:cut]
                   # Keep any independent readiness gap and any unassessed axis intact.
                   # The four request-review verdicts (v0.0.21) or the three axes of earlier reviews.
-                  assessed = re.search(r'^\| *(?:Requirements *\| *Scope *\| *Code *\| *Risk|Intent *\| *System *\| *Craft) *\| *Critical *\| *Important *\| *Minor *\|\s*\n[^\n]*\n((?:\| *(?:PASS|FINDINGS|UNASSESSED) *){3,4})\|', body, re.M)
+                  assessed = re.search(r'^\| *(?:Requirements *\| *Scope *\| *Code *\| *Risk|Intent *\| *System *\| *Craft) *\| *Critical *\| *Important *\| *Minor *\|\s*\n[^\n]*\n((?:\| *(?:PASS|FINDINGS|UNASSESSED) *){3,4})\|', head, re.M)
                   # Every public form stays readable: `Readiness: **X**` with a colored mark (v0.0.18),
                   # `**Readiness: X**` (v0.0.17), the `## Readiness: X` heading (v0.0.15-v0.0.16), `Readiness: **X**`
                   # and the draft's `**Readiness:** X`; the rewrite keeps the form, and the mark turns green.
                   readiness_re=r'^(?:\*\*Readiness:\*\* (?:[Rr]eady with fixes|[Rr]eady)|Readiness: \*\*(?:[Rr]eady with fixes|[Rr]eady)\*\* \$\\color\{(?:green|orange)\}✓\$|Readiness: \*\*(?:[Rr]eady with fixes|[Rr]eady)\*\*|## Readiness: (?:[Rr]eady with fixes|[Rr]eady)|\*\*Readiness: (?:[Rr]eady with fixes|[Rr]eady)\*\*)$'
-                  if assessed and 'UNASSESSED' not in assessed[1] and re.search(readiness_re, body, re.M):
+                  if assessed and 'UNASSESSED' not in assessed[1] and re.search(readiness_re, head, re.M):
                       forms=[('## Readiness: Ready',r'^## Readiness: '),('**Readiness: Ready**',r'^\*\*Readiness: '),
                              (r'Readiness: **Ready** $\color{green}✓$',r'^Readiness: \*\*[^*\n]+\*\* \$'),
                              ('Readiness: **Ready**',r'^Readiness: \*\*')]
-                      shown=next((new for new,probe in forms if re.search(probe, body, re.M)),None)
+                      shown=next((new for new,probe in forms if re.search(probe, head, re.M)),None)
                       public = shown is not None
                       # A function, so that the backslash of the mark is not read as an escape.
-                      body,n=re.subn(readiness_re, lambda _: shown or '**Readiness:** Ready', body, flags=re.M)
+                      head,n=re.subn(readiness_re, lambda _: shown or '**Readiness:** Ready', head, flags=re.M)
                       require(n==1, 'readiness line unavailable')
+                      body=head+body[cut:]
                       if not public:
                           body,n=re.subn(r'^Next step: .*$', 'Next step: `/verify -> /finalize squash`', body, flags=re.M)
                           require(n==1, 'next step unavailable')

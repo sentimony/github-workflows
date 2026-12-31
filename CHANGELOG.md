@@ -20,6 +20,10 @@ tag `vX.Y.Z` points to.
    files (up to 8000 bytes of names, then the count of the rest). The lists are the reviewer's own
    account: a file wrongly listed as read is not detected. Splitting large diffs and checking dispatch
    follow in a later version.
+3. After an accepted defer or a verified fix, the completion step reads the readiness and the verdict
+   table above Details only: a quoted `Ready` line in the evidence cannot lift a `Not ready` review.
+4. The errors of a rejected draft are printed with workflow commands stopped, because they quote paths
+   of the pull request.
 
 ## v0.0.21 - 2026-12-12
 

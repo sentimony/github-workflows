@@ -17,8 +17,8 @@ tag `vX.Y.Z` points to.
    compares the two. A changed file that is not listed as read means `Not ready`: pre-validation
    sends the draft back once when the lists are missing, malformed or incomplete, or when the
    readiness disagrees, and publish renders `Not ready` with a `Coverage check` line that names the
-   files. The lists are the reviewer's own account: a file wrongly listed as read is not detected.
-   Splitting large diffs and checking dispatch follow in a later version.
+   first 20 files and counts the rest. The lists are the reviewer's own account: a file wrongly
+   listed as read is not detected. Splitting large diffs and checking dispatch follow in a later version.
 
 ## v0.0.21 - 2026-12-12
 

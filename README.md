@@ -38,13 +38,13 @@ The verdict table has the four verdicts of request-review, then the open finding
 reviewer subagent and reports its `independence` under Coverage. A review with an `UNASSESSED`
 verdict is `Not ready`: pre-validation sends such a draft back to the agent once, and the published
 readiness is `Not ready` whatever the draft says. The same holds for a changed file the reviewer did
-not list as read, and a `Coverage check` line in Details names such files. A file counts as read when
-every hunk of it in the diff was read; opening the rest of the file is optional. The list is the
-reviewer's own account, so the check catches a forgotten or admitted gap, not a file wrongly listed
-as read. The prompt also asks for `Not ready` when the review was not independent; the workflow does
-not check that yet ([#40](https://github.com/sentimony/github-workflows/issues/40)). Reviews posted up
-to v0.0.20 keep the three-axis table `| Intent | System | Craft | ...`, and the gate and the
-completion step read both forms.
+not list as read, and a `Coverage check` line in Details names the first 20 such files and counts the
+rest. A file counts as read when every hunk of it in the diff was read; opening the rest of the file
+is optional. The list is the reviewer's own account, so the check catches a forgotten or admitted gap,
+not a file wrongly listed as read. The prompt also asks for `Not ready` when the review was not
+independent; the workflow does not check that yet
+([#40](https://github.com/sentimony/github-workflows/issues/40)). Reviews posted up to v0.0.20 keep the
+three-axis table `| Intent | System | Craft | ...`, and the gate and the completion step read both forms.
 
 The footer reads, for example:
 `Used: <sub>model</sub> `claude-sonnet-5-5 medium` · <sub>skill</sub> `request-review` <sup>[0.0.20](https://www.skills.sh/sentimony/skills/request-review)</sup> · <sub>workflow</sub> `shared-auto-reviewer` <sup>[v0.0.18](https://github.com/sentimony/github-workflows/commit/<sha>)</sup> · `143,575 tokens` · `$0.1645``.

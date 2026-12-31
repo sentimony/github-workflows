@@ -1553,10 +1553,15 @@ jobs:
           root = pathlib.Path(".auto-reviewer")
           if not (root / "review.md").is_file():
               raise SystemExit(0)
+          def unique(pairs):
+              if len(dict(pairs)) != len(pairs):
+                  raise ValueError
+              return dict(pairs)
+
           changed = json.loads((root / "target/files.json").read_text(encoding="utf-8"))
           problem = ""
           try:
-              lists = json.loads((root / "coverage.json").read_text(encoding="utf-8"))
+              lists = json.loads((root / "coverage.json").read_text(encoding="utf-8"), object_pairs_hook=unique)
               if not (isinstance(lists, dict) and set(lists) == {"read", "unread"}
                       and all(isinstance(paths, list) and all(isinstance(path, str) for path in paths)
                               for paths in lists.values())):
@@ -1988,6 +1993,9 @@ jobs:
           # ready; pre-validation already asked the agent to fix it, so a draft that still disagrees is
           # corrected here.
           coverage = json.loads(Path(os.environ['COVERAGE_FILE']).read_text(encoding='utf-8'))
+          if not (isinstance(coverage, dict) and type(coverage.get('changed')) is int and isinstance(coverage.get('unread'), list)
+                  and all(isinstance(path, str) for path in coverage['unread'])):
+              raise SystemExit('Invalid coverage check result')
           unread = coverage['unread']
           if 'UNASSESSED' in lines[-1] or unread:
               readiness = ['Not ready']
@@ -2021,8 +2029,10 @@ jobs:
           # the same rule.
           evidence = bold_headings(evidence)
           if unread:
-              # A path is PR text: without backticks and control characters it stays inside its code span.
-              shown = ', '.join('`' + re.sub(r'[`\x00-\x1f\x7f]', '?', path) + '`' for path in unread[:20])
+              # A path is PR text: without backticks and unprintable characters it stays inside its code
+              # span, and without angle brackets it cannot form a marker that later steps read.
+              shown = ', '.join('`' + ''.join(c if c.isprintable() and c not in '`<>' else '?' for c in path) + '`'
+                                for path in unread[:20])
               more = f' and {len(unread) - 20} more' if len(unread) > 20 else ''
               evidence = (f'**Coverage check:** {len(unread)} of {coverage["changed"]} changed files not reported as read: '
                           f'{shown}{more}\n\n{evidence}')

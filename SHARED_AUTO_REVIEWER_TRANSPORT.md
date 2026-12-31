@@ -92,12 +92,14 @@ used as an API directive. No state inferred from free-form prose authorizes a wr
 
 The agent writes `.auto-reviewer/coverage.json` as exactly
 `{"read": ["<path>"], "unread": ["<path>"]}`, with every path of `.auto-reviewer/target/files.json`
-(the changed files, the new path of a rename) in one of the lists. The `Check coverage` step writes
+(the changed files, the new path of a rename; a byte that is not UTF-8 appears as the replacement
+character) in one of the lists. The `Check coverage` step writes
 `.auto-reviewer/coverage-check.json`, which the agent cannot edit:
 `{"changed": <count>, "unread": ["<path>"], "problem": "<text or empty>"}`. A changed file that is
-missing from `read`, or that is in both lists, is unread; missing or malformed lists leave every
-file unread. The artifact carries only the check result to publish (`COVERAGE_FILE`), and a
-nonempty `unread` publishes `Not ready`.
+missing from `read`, or that is in both lists, is unread; missing or malformed lists, a repeated key
+included, leave every file unread. The artifact carries only the check result to publish
+(`COVERAGE_FILE`): a nonempty `unread` publishes `Not ready`, and a missing or malformed result
+publishes no review, only the status `error`.
 
 ## Agent draft: `schema_version=1`
 

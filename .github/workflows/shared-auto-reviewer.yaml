@@ -1814,7 +1814,9 @@ jobs:
       # Trusted public rendering of the validated draft: readiness, table, collapsed details, Used footer.
       POST_FILE: review-out/post.md
     steps:
+      # A re-run can still see the artifact of an earlier attempt, made for another base.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: needs.review.result == 'success'
         continue-on-error: true
         with:
           name: claude-review

@@ -24,6 +24,8 @@ tag `vX.Y.Z` points to.
    table above Details only: a quoted `Ready` line in the evidence cannot lift a `Not ready` review.
 4. The errors of a rejected draft are printed with workflow commands stopped, because they quote paths
    of the pull request.
+5. Publish takes the review artifact only when the review job of the same attempt succeeded, so a re-run
+   cannot post the review of an earlier attempt.
 
 ## v0.0.21 - 2026-12-12
 

@@ -215,6 +215,11 @@ class ResolverBoundaryTest(unittest.TestCase):
         self.assertEqual(resolver['permissions'],{'contents':'write','pull-requests':'write'})
         self.assertEqual(jobs['publish']['permissions'],{'pull-requests':'read','statuses':'write'})
         self.assertEqual(jobs['complete']['permissions'],jobs['publish']['permissions'])
+        # Only a review job that succeeded in this attempt hands over its artifact.
+        download=[s for s in jobs['publish']['steps'] if 'download-artifact' in s.get('uses','')]
+        self.assertEqual([s.get('if') for s in download],["needs.review.result == 'success'"])
+        self.assertIn('upload-artifact',jobs['review']['steps'][-1].get('uses',''))
+        self.assertNotIn('if',jobs['review']['steps'][-1])
         encoded=json.dumps(resolver)
         for forbidden in ('secrets.', 'actions/checkout', 'download-artifact', 'review-actions.json', 'claude-review-ledger', 'OCTO_REVIEWER'):
             self.assertNotIn(forbidden, encoded)

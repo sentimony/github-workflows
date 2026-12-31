@@ -2004,7 +2004,7 @@ jobs:
           if not (isinstance(coverage, dict) and set(coverage) == {'changed', 'unread', 'problem'}
                   and type(coverage['changed']) is int and isinstance(coverage['problem'], str)
                   and isinstance(coverage['unread'], list) and all(isinstance(path, str) for path in coverage['unread'])
-                  and len(coverage['unread']) <= coverage['changed'] and coverage['changed'] > 0
+                  and len(coverage['unread']) <= coverage['changed']
                   and (coverage['unread'] or not coverage['problem'])):
               raise SystemExit('Invalid coverage check result')
           unread = coverage['unread']

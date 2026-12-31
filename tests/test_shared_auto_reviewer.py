@@ -1468,7 +1468,7 @@ class ReadinessTest(unittest.TestCase):
     def test_missing_or_malformed_coverage_result_publishes_nothing(self):
         for coverage in ('','[]','{}','{"changed":40,"unread":null,"problem":""}','{"changed":"40","unread":[],"problem":""}',
                          '{"changed":1,"unread":[1],"problem":""}','{"changed":40,"unread":[]}','{"changed":-1,"unread":[],"problem":""}',
-                         '{"changed":0,"unread":[],"problem":""}','{"changed":1,"unread":["a","b"],"problem":""}',
+                         '{"changed":1,"unread":["a","b"],"problem":""}',
                          '{"changed":40,"unread":["a"],"unread":[],"problem":""}','{"changed":40,"unread":[],"problem":"bad lists"}'):
             with self.subTest(coverage=coverage):
                 result,body,_,_=PublicPresentationTest().render(full=True,coverage=coverage)
@@ -1862,6 +1862,12 @@ class RetryTest(unittest.TestCase):
             first = check(['a','b'], None)
             self.assertEqual((first['changed'], first['unread']), (2, ['a','b']))
             self.assertEqual(check(['a','b'], {'read':['a','b'],'unread':[]}), {'changed':2,'unread':[],'problem':''})
+            # A pull request with an empty diff has nothing unread, and publish accepts that result.
+            empty = check([], {'read':[],'unread':[]})
+            self.assertEqual(empty, {'changed':0,'unread':[],'problem':''})
+            result,body,_,_ = PublicPresentationTest().render(full=True, coverage=json.dumps(empty))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn('Coverage check', body)
             # Two names that became equal in files.json stay unread whatever the lists say.
             same = 'bad'+chr(0xfffd)
             self.assertEqual(check(['a',same,same], {'read':['a',same],'unread':[]}), {'changed':3,'unread':[same,same],'problem':''})

@@ -284,7 +284,7 @@ jobs:
 </details>
 
 <details>
-<summary>Another reviewer account (<code>so-upstars</code>, from <code>v0.0.6</code>)</summary>
+<summary>Another reviewer account (<code>octo-reviewer</code>, from <code>v0.0.6</code>)</summary>
 
 ```yaml
 name: Auto Reviewer
@@ -315,11 +315,11 @@ jobs:
         Unit tests
       ci-workflow: ci.yml
       ci-events: pull_request
-      reviewer: so-upstars
+      reviewer: octo-reviewer
       review-changed-head: true
       pr: ${{ inputs.pr || '' }}
     secrets:
-      AUTO_REVIEWER_TOKEN: ${{ secrets.SO_UPSTARS_PR_TOKEN }}
+      AUTO_REVIEWER_TOKEN: ${{ secrets.OCTO_REVIEWER_PR_TOKEN }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 ```
 

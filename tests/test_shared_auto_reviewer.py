@@ -56,7 +56,7 @@ def step(name):
         source = json.loads(subprocess.check_output([ruby, '-e', script, str(WORKFLOW), 'Write review helpers'], text=True)) + source
     if 'auto_reviewer_lib' in source:
         source = f': "${{RUNNER_TEMP:={HELPERS_DIR.name}}}"\nexport RUNNER_TEMP\n' + source
-    return source.replace(ADAPTER['reviewer'], 'so-upstars')
+    return source.replace(ADAPTER['reviewer'], 'octo-reviewer')
 
 
 class DispatchCompatibilityTest(unittest.TestCase):
@@ -213,7 +213,7 @@ class ResolverBoundaryTest(unittest.TestCase):
         self.assertEqual(jobs['publish']['permissions'],{'pull-requests':'read','statuses':'write'})
         self.assertEqual(jobs['complete']['permissions'],jobs['publish']['permissions'])
         encoded=json.dumps(resolver)
-        for forbidden in ('secrets.', 'actions/checkout', 'download-artifact', 'review-actions.json', 'claude-review-ledger', 'SO_UPSTARS'):
+        for forbidden in ('secrets.', 'actions/checkout', 'download-artifact', 'review-actions.json', 'claude-review-ledger', 'OCTO_REVIEWER'):
             self.assertNotIn(forbidden, encoded)
         self.assertIn('resolveReviewThread',encoded)
         self.assertNotIn('resolveReviewThread',step('Publish review actions'))
@@ -418,7 +418,7 @@ class LedgerTest(unittest.TestCase):
             (root/'post.md').write_text('<!-- claude-review sha='+('a'*40)+' -->\n\n'+signature+'\nNext step: `/verify`\n')
             env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'],'FIXTURE_DIR':str(root),
                  'REPO':'owner/repo','NUMBER':'42','HEAD_SHA':'a'*40,'REVIEW_ID':'202','GITHUB_RUN_ID':'303',
-                 'REVIEWER':'so-upstars','ACTIONS_FILE':str(root/'actions.json'),'POST_FILE':str(root/'post.md'),**override}
+                 'REVIEWER':'octo-reviewer','ACTIONS_FILE':str(root/'actions.json'),'POST_FILE':str(root/'post.md'),**override}
             result=subprocess.run(['bash','-eo','pipefail','-c',run],env=env,capture_output=True,text=True)
             trace=[json.loads(x) for x in (root/'trace.jsonl').read_text().splitlines()]
             body=(root/'body').read_text() if (root/'body').exists() else ''
@@ -522,14 +522,14 @@ class DeferTest(unittest.TestCase):
             proposal={'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':sha,**{k:finding[k] for k in ('origin_review_id','original_id','path')},'disposition':'DEFER','reason':'Can wait','owner':'alice'}
             prev={**finding,'status':'NOT_ADDRESSED','defer_decision':'ACCEPTED','reason':'Can wait','owner':'alice'}
             ledger={'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':'b'*40,'review_source_id':101,'findings':[finding],'previous_findings':[], 'envelope_version':1,'published_review_id':101,'run_id':200,'duration_seconds':20,'action_progress':[],'disposition_events':[]}
-            origin={'id':101,'user':{'login':'so-upstars'},'commit_id':'b'*40,'body':'<!-- claude-review-ledger:v1 '+json.dumps(ledger)+' -->'}
+            origin={'id':101,'user':{'login':'octo-reviewer'},'commit_id':'b'*40,'body':'<!-- claude-review-ledger:v1 '+json.dumps(ledger)+' -->'}
             comment=lambda i,author,body,review: {'databaseId':i,'author':{'login':author},'authorAssociation':'MEMBER','body':body,'createdAt':'2026-10-30T00:00:00Z','updatedAt':'2026-10-30T00:00:00Z','pullRequestReview':review}
-            thread={'id':'thread1','path':'a.py','isResolved':False,'comments':[comment(1001,'so-upstars','**Important** R1-F1 - issue',{'databaseId':101}),comment(1002,'alice','<!-- cr-received-disposition:v1 '+json.dumps(proposal)+' -->',None)]}
+            thread={'id':'thread1','path':'a.py','isResolved':False,'comments':[comment(1001,'octo-reviewer','**Important** R1-F1 - issue',{'databaseId':101}),comment(1002,'alice','<!-- cr-received-disposition:v1 '+json.dumps(proposal)+' -->',None)]}
             (root/'state.json').write_text(json.dumps({'origin':origin,'thread':thread}))
             (root/'actions.json').write_text(json.dumps({'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':sha,'review_source_id':None,'findings':[],'previous_findings':[prev]}))
             (root/'post.md').write_text('| Intent | System | Craft | Critical | Important | Minor |\n| --- | --- | --- | --- | --- | --- |\n| PASS | PASS | PASS | 0 | 0 | 0 |\n**Readiness:** ready with fixes\n\nReviewed with: `cr-request@v0.0.11` skill · In 0 min 2 sec\nNext step: `/cr-received PR #42`\n')
             (root/'output').touch()
-            env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'],'FIXTURE_DIR':str(root),'REPO':'owner/repo','NUMBER':'42','HEAD_SHA':sha,'REVIEW_ID':'202','GITHUB_RUN_ID':'303','GITHUB_OUTPUT':str(root/'output'),'REVIEWER':'so-upstars','ACTIONS_FILE':str(root/'actions.json'),'POST_FILE':str(root/'post.md')}
+            env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'],'FIXTURE_DIR':str(root),'REPO':'owner/repo','NUMBER':'42','HEAD_SHA':sha,'REVIEW_ID':'202','GITHUB_RUN_ID':'303','GITHUB_OUTPUT':str(root/'output'),'REVIEWER':'octo-reviewer','ACTIONS_FILE':str(root/'actions.json'),'POST_FILE':str(root/'post.md')}
             first=subprocess.run(['bash','-eo','pipefail','-c',run],env={**env,'FAIL_REPLY':'1'},capture_output=True,text=True)
             self.assertNotEqual(first.returncode,0,first.stderr)
             state=json.loads((root/'state.json').read_text())
@@ -701,10 +701,10 @@ class ResolverRunTest(unittest.TestCase):
         def comment(i,author,body,review):
             return {'databaseId':i,'author':{'login':author},'authorAssociation':'MEMBER','body':body,
                     'createdAt':'2026-10-30T00:00:00Z','updatedAt':'2026-10-30T00:00:00Z','pullRequestReview':review}
-        self.initial={'origin':{'id':101,'user':{'login':'so-upstars'},'commit_id':'b'*40,
+        self.initial={'origin':{'id':101,'user':{'login':'octo-reviewer'},'commit_id':'b'*40,
                               'body':'<!-- claude-review-ledger:v1 '+json.dumps(ledger)+' -->'},
                       'thread':{'id':'api-thread-id','path':'a.py','isResolved':False,'comments':[
-                          comment(1001,'so-upstars','**Important** R1-F1 - issue',{'databaseId':101}),
+                          comment(1001,'octo-reviewer','**Important** R1-F1 - issue',{'databaseId':101}),
                           comment(1002,'alice','<!-- cr-received-disposition:v1 '+json.dumps(proposal)+' -->',None)]}}
         self.actions={'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':sha,
                       'review_source_id':None,'findings':[],'previous_findings':[
@@ -712,7 +712,7 @@ class ResolverRunTest(unittest.TestCase):
         self.env={**os.environ,'PATH':str(self.root)+os.pathsep+os.environ['PATH'],
                   'FIXTURE_DIR':str(self.root),'REPO':'owner/repo','NUMBER':'42','HEAD_SHA':sha,
                   'REVIEW_ID':'202','GITHUB_RUN_ID':'303','GITHUB_OUTPUT':str(self.root/'output'),
-                  'REVIEWER':'so-upstars','ACTIONS_FILE':str(self.root/'actions.json'),'POST_FILE':str(self.root/'post.md'),
+                  'REVIEWER':'octo-reviewer','ACTIONS_FILE':str(self.root/'actions.json'),'POST_FILE':str(self.root/'post.md'),
                   'REVIEW_THREADS_FILE':str(self.root/'threads.json')}
         self.reset()
 
@@ -839,7 +839,7 @@ class ResolverRunTest(unittest.TestCase):
         state=self.state(); original=state['body']; count=state.get('put_count',0)
         self.edit_proposal('Changed before failed-job retry',update_time=True)
         state=self.state()
-        state['history']=[{'id':202,'user':{'login':'so-upstars'},'commit_id':'a'*40,'body':original}]
+        state['history']=[{'id':202,'user':{'login':'octo-reviewer'},'commit_id':'a'*40,'body':original}]
         state['body']='initial'
         (self.root/'state.json').write_text(json.dumps(state))
         (self.root/'actions.json').write_text(json.dumps(self.actions))
@@ -889,7 +889,7 @@ class ResolverRunTest(unittest.TestCase):
                 self.assertNotIn('source thread is missing or ambiguous',result.stderr)
 
     def test_addressed_and_already_resolved_any_actor(self):
-        for actor in (None,'so-upstars','github-actions[bot]','other-human'):
+        for actor in (None,'octo-reviewer','github-actions[bot]','other-human'):
             with self.subTest(actor=actor):
                 self.prepare(addressed=True)
                 if actor:
@@ -1053,7 +1053,7 @@ class ResolverRunTest(unittest.TestCase):
         (self.root/'state.json').write_text(json.dumps(state))
         result=self.run_step('Publish review actions',GH_TOKEN='fixture-publisher',PHASE='PREPARE')
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertEqual(self.state()['issue']['user']['login'],'so-upstars')
+        self.assertEqual(self.state()['issue']['user']['login'],'octo-reviewer')
         self.assertFalse(self.state()['thread']['isResolved'])
 
     def test_legacy_origin_records_gap_without_mutations(self):
@@ -1959,7 +1959,7 @@ class SummaryRefreshTest(unittest.TestCase):
             state={'merged':True,'reviews':[],'comments':[],'threads':[]}
             (root/'state.json').write_text(json.dumps(state))
             env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'],
-                 'FIXTURE_DIR':str(root),'REPO':'owner/repo','NUMBER':'42','REVIEWER':'so-upstars','GH_TOKEN':'token',
+                 'FIXTURE_DIR':str(root),'REPO':'owner/repo','NUMBER':'42','REVIEWER':'octo-reviewer','GH_TOKEN':'token',
                  **SUMMARY_IDENTITY_ENV}
             def invoke(job):
                 for item in jobs[job]['steps']:
@@ -1982,7 +1982,7 @@ class SummaryRefreshTest(unittest.TestCase):
             os.symlink(ROOT/'tests/fixtures/shared-auto-reviewer/gh_summary',root/'gh')
             (root/'state.json').write_text(json.dumps({'merged':False,'reviews':[],'comments':[]}))
             env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'],
-                 'FIXTURE_DIR':str(root),'REPO':'owner/repo','NUMBER':'42','REVIEWER':'so-upstars','GH_TOKEN':'token',
+                 'FIXTURE_DIR':str(root),'REPO':'owner/repo','NUMBER':'42','REVIEWER':'octo-reviewer','GH_TOKEN':'token',
                  'SUMMARY_REFRESH':job['env']['SUMMARY_REFRESH'],**SUMMARY_IDENTITY_ENV}
             for item in job['steps']:
                 result=subprocess.run(['bash','-eo','pipefail','-c',step(item['name'])],cwd=root,env=env,capture_output=True,text=True)
@@ -2009,12 +2009,12 @@ class SummaryParserTest(unittest.TestCase):
                 self.assertEqual(int(p.stdout),expected)
 
 class GateTest(unittest.TestCase):
-    def run_gate(self, reviews=(), labels=(), action='', event='pull_request', requested=False, ci='success', jobs=None, author='author', source_events=None, runs=None, required_jobs=None, skippable_jobs=None, event_pr='42', ci_job=None, max_rounds='', total_override=None, ci_jobs=None, ci_workflow='ci.yml', review_changed_head=False, has_token=True, diffs=None, reviewer_login='so-upstars'):
+    def run_gate(self, reviews=(), labels=(), action='', event='pull_request', requested=False, ci='success', jobs=None, author='author', source_events=None, runs=None, required_jobs=None, skippable_jobs=None, event_pr='42', ci_job=None, max_rounds='', total_override=None, ci_jobs=None, ci_workflow='ci.yml', review_changed_head=False, has_token=True, diffs=None, reviewer_login='octo-reviewer'):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             pr={'head':{'sha':'a'*40,'repo':{'full_name':'owner/repo'}}, 'base':{'sha':'b'*40},
                 'state':'open','draft':False,'user':{'type':'User','login':author},
-                'labels':[{'name':x} for x in labels], 'requested_reviewers':[{'login':'so-upstars'}] if requested else []}
+                'labels':[{'name':x} for x in labels], 'requested_reviewers':[{'login':'octo-reviewer'}] if requested else []}
             source_events = ADAPTER['events'] if source_events is None else source_events
             required_jobs = ADAPTER['jobs'] if required_jobs is None else required_jobs
             skippable_jobs = ADAPTER.get('skippable_jobs', []) if skippable_jobs is None else skippable_jobs
@@ -2083,12 +2083,12 @@ sys.exit(2)
 
     @staticmethod
     def reviews(manual, auto, *, clean=False, samehead=False):
-        reviews=[{'user':{'login':'so-upstars'},'body':'manual','submitted_at':f'2026-01-01T00:00:{i:02}Z'} for i in range(manual)]
+        reviews=[{'user':{'login':'octo-reviewer'},'body':'manual','submitted_at':f'2026-01-01T00:00:{i:02}Z'} for i in range(manual)]
         for i in range(auto):
             sha=('a' if samehead and i==auto-1 else 'c')*40
             count=0 if clean and i==auto-1 else 1
             body=f'<!-- claude-review sha={sha} -->\n| Critical | Important | Minor |\n| --- | --- | --- |\n| {count} | 0 | 0 |'
-            reviews.append({'user':{'login':'so-upstars'},'body':body,'submitted_at':f'2026-01-02T00:00:{i:02}Z'})
+            reviews.append({'user':{'login':'octo-reviewer'},'body':body,'submitted_at':f'2026-01-02T00:00:{i:02}Z'})
         return reviews
 
     def test_adapter_required_jobs_and_self_review_guard(self):
@@ -2101,10 +2101,10 @@ sys.exit(2)
                     self.assertEqual(result.returncode,0,result.stderr)
                     self.assertIn('review=false',output)
                     self.assertIn('CI on ',result.stdout)
-        result,output=self.run_gate(author='so-upstars')
+        result,output=self.run_gate(author='octo-reviewer')
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn('review=false',output)
-        self.assertIn('is by so-upstars',result.stdout)
+        self.assertIn('is by octo-reviewer',result.stdout)
 
     def test_opened_run_before_ci_completes_ends_as_a_success_with_a_waiting_note(self):
         # A fresh PR: the pull_request "opened" gate meets a CI run that is still going (or not started).
@@ -2205,9 +2205,9 @@ sys.exit(2)
                 self.assertEqual(result.returncode,0,result.stderr)
                 self.assertIn(f'review={str(allow).lower()}',output)
                 if not allow:
-                    self.assertRegex(result.stdout, rf'\b{manual+auto} reviews from so-upstars\b')
+                    self.assertRegex(result.stdout, rf'\b{manual+auto} reviews from octo-reviewer\b')
                     self.assertRegex(result.stdout, rf'\blimit {limit}\b')
-                    self.assertTrue('auto-review-rounds-' in result.stdout or 'request so-upstars' in result.stdout)
+                    self.assertTrue('auto-review-rounds-' in result.stdout or 'request octo-reviewer' in result.stdout)
 
     def test_configured_limit_controls_automatic_rounds(self):
         for job in ('validate', 'check'):
@@ -2353,7 +2353,7 @@ sys.exit(2)
         result,output=self.run_gate(self.reviews(5,0)+[others],['auto-review-rounds-5'])
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn('review=false',output)
-        self.assertIn('5 reviews from so-upstars; limit 5',result.stdout)
+        self.assertIn('5 reviews from octo-reviewer; limit 5',result.stdout)
         reviews=self.reviews(0,1,clean=True)+self.reviews(1,0)
         reviews[-1]['submitted_at']='2026-03-01T00:00:00Z'
         result,output=self.run_gate(reviews)
@@ -2458,7 +2458,7 @@ class SummaryRunTest(unittest.TestCase):
             root=Path(tmp)
             os.symlink(ROOT/'tests/fixtures/shared-auto-reviewer/gh_summary',root/'gh')
             (root/'state.json').write_text(json.dumps(state))
-            env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'], 'FIXTURE_DIR':str(root),'REPO':'owner/repo','NUMBER':'42','REVIEWER':'so-upstars','GH_TOKEN':'token',**SUMMARY_IDENTITY_ENV,'GITHUB_STEP_SUMMARY':str(root/'step-summary'),**(identity or {})}
+            env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'], 'FIXTURE_DIR':str(root),'REPO':'owner/repo','NUMBER':'42','REVIEWER':'octo-reviewer','GH_TOKEN':'token',**SUMMARY_IDENTITY_ENV,'GITHUB_STEP_SUMMARY':str(root/'step-summary'),**(identity or {})}
             def invoke(name):
                 return subprocess.run(['bash','-eo','pipefail','-c',step(name)],cwd=root,env=env,capture_output=True,text=True)
             gather=invoke('Gather merged review summary')
@@ -2480,7 +2480,7 @@ class SummaryRunTest(unittest.TestCase):
     def review(ident=101, duration=20):
         finding={'origin_review_id':ident,'original_id':'R1-F1','path':'a.py','severity':'Important'}
         d={'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':'a'*40,'review_source_id':ident,'findings':[finding],'previous_findings':[], 'envelope_version':1,'published_review_id':ident,'run_id':(1000+duration if duration is not None else 200),'duration_seconds':duration,'action_progress':[],'disposition_events':[]}
-        return {'id':ident,'user':{'login':'so-upstars'},'commit_id':'a'*40,'body':'<!-- claude-review-ledger:v1 '+json.dumps(d)+' -->'}
+        return {'id':ident,'user':{'login':'octo-reviewer'},'commit_id':'a'*40,'body':'<!-- claude-review-ledger:v1 '+json.dumps(d)+' -->'}
 
     @staticmethod
     def with_signature(review, line):
@@ -2527,7 +2527,7 @@ class SummaryRunTest(unittest.TestCase):
         split='Reviewed with: `auto-reviewer.yaml` `1a0e98e59aa772bb4c0b77d2dc4d2f9c6110e04e` workflow · `cr-request` `v0.0.16` skill · In `0 min 55 sec` · `claude-sonnet-5-5` `medium` · `289,723 tokens` · `$0.3138`'
         combined='Reviewed with: `auto-reviewer.yaml@v0.0.3` workflow · `cr-request@v0.0.16` skill · In 0 min 39 sec · `claude-sonnet-5-5 medium` · 132,478 tokens · $0.1452'
         legacy='Reviewed with: `/cr-request` 0.0.11 skill · In 0 min 20 sec · claude-sonnet-5-5 medium · 1000 tokens · $0.2500'
-        reviews=[self.with_signature({'id':n,'user':{'login':'so-upstars'},'body':''},line)
+        reviews=[self.with_signature({'id':n,'user':{'login':'octo-reviewer'},'body':''},line)
                  for n,line in enumerate((split,combined,legacy),101)]
         state,_=self.run_summary({'reviews':reviews})
         body=state['comments'][0]['body']
@@ -2537,7 +2537,7 @@ class SummaryRunTest(unittest.TestCase):
     def test_shared_workflow_and_old_workflow_footers_share_history(self):
         old='Reviewed with: `auto-reviewer.yaml` `v0.0.3` workflow · `cr-request` `v0.0.16` skill · In `0 min 55 sec` · `claude-sonnet-5-5` `medium` · `289,723 tokens` · `$0.3138`'
         new=old.replace('auto-reviewer.yaml', 'auto-reviewer-shared.yaml').replace('v0.0.3', 'v0.0.4')
-        reviews=[self.with_signature({'id':n,'user':{'login':'so-upstars'},'body':''},line)
+        reviews=[self.with_signature({'id':n,'user':{'login':'octo-reviewer'},'body':''},line)
                  for n,line in enumerate((old,new),101)]
         state,_=self.run_summary({'reviews':reviews})
         body=state['comments'][0]['body']
@@ -2545,14 +2545,14 @@ class SummaryRunTest(unittest.TestCase):
 
     def test_used_duration_without_usage_keeps_zero_distinct_from_unknown(self):
         line=USED_OLD_EXAMPLE.split(' · `claude-sonnet-5-5 medium`',1)[0]+' · `0 min 0 sec`'
-        review=self.with_signature({'id':101,'user':{'login':'so-upstars'},'body':''},line)
+        review=self.with_signature({'id':101,'user':{'login':'octo-reviewer'},'body':''},line)
         state,_=self.run_summary({'reviews':[review]})
         body=state['comments'][0]['body']
         self.assertIn('| 1 | unknown | unknown | unknown | unknown |',body)
 
     def test_used_footer_and_legacy_footer_share_summary_usage(self):
         legacy='Reviewed with: `cr-request@v0.0.16` skill · In 0 min 0 sec · `claude-sonnet-5-5 medium` · 0 tokens · $0.0000'
-        reviews=[self.with_signature({'id':n,'user':{'login':'so-upstars'},'body':''},line)
+        reviews=[self.with_signature({'id':n,'user':{'login':'octo-reviewer'},'body':''},line)
                  for n,line in enumerate((USED_OLD_EXAMPLE,legacy),101)]
         state,_=self.run_summary({'reviews':reviews})
         body=state['comments'][0]['body']
@@ -2625,7 +2625,7 @@ class SummaryRunTest(unittest.TestCase):
         pinned=USED_OLD_EXAMPLE.replace('[0.0.4](https://github.com/sentimony/github-workflows)',
                                     '[# v0.0.13](https://github.com/sentimony/github-workflows/commit/'+'b'*40+')')
         self.assertNotEqual(pinned,USED_OLD_EXAMPLE)
-        reviews=[self.with_signature({'id':n,'user':{'login':'so-upstars'},'body':''},line)
+        reviews=[self.with_signature({'id':n,'user':{'login':'octo-reviewer'},'body':''},line)
                  for n,line in enumerate((pinned,pinned.split(' · `claude-sonnet-5-5 medium`',1)[0]+' · `0 min 7 sec`'),101)]
         state,_=self.run_summary({'reviews':reviews})
         body=state['comments'][0]['body']
@@ -2650,7 +2650,7 @@ class SummaryRunTest(unittest.TestCase):
     def test_summary_reads_new_footer_and_legacy_usage_together(self):
         modern='Reviewed with: `auto-reviewer.yaml@v0.0.3` workflow · `cr-request@v0.0.16` skill · In 0 min 39 sec · `claude-sonnet-5-5 medium` · 132,478 tokens · $0.1452'
         legacy='Reviewed with: `/cr-request` 0.0.11 skill · In 0 min 20 sec · claude-sonnet-5-5 medium · 1000 tokens · $0.2500'
-        first=self.with_signature({'id':101,'user':{'login':'so-upstars'},'body':''}, modern)
+        first=self.with_signature({'id':101,'user':{'login':'octo-reviewer'},'body':''}, modern)
         second=self.with_signature(self.review(102), legacy)
         state,_=self.run_summary({'reviews':[first,second]})
         body=state['comments'][0]['body']
@@ -2667,7 +2667,7 @@ class SummaryRunTest(unittest.TestCase):
     def test_no_reviews_and_legacy_duration(self):
         state,trace=self.run_summary({'reviews':[]})
         self.assertFalse(state.get('comments'))
-        review={'id':1,'user':{'login':'so-upstars'},'body':'Reviewed with: `/cr-request` 1.0 skill · In 1 min 3 sec'}
+        review={'id':1,'user':{'login':'octo-reviewer'},'body':'Reviewed with: `/cr-request` 1.0 skill · In 1 min 3 sec'}
         state,trace=self.run_summary({'reviews':[review]},repeat=True)
         self.assertEqual(len(state['comments']),1)
         body=state['comments'][0]['body']
@@ -2680,7 +2680,7 @@ class SummaryRunTest(unittest.TestCase):
         review=self.review()
         marker={'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':'a'*40,'origin_review_id':101,'original_id':'R1-F1','path':'a.py','disposition':'REJECT','reason':'invalid','owner':None}
         comment=lambda i,author,body,review: {'databaseId':i,'author':{'login':author},'authorAssociation':'MEMBER','body':body,'updatedAt':'2026-10-30T00:00:00Z','pullRequestReview':review}
-        thread={'id':'t','path':'a.py','isResolved':False,'comments':[comment(1,'so-upstars','**Important** R1-F1 - finding',{'databaseId':101}),comment(2,'alice','<!-- cr-received-disposition:v1 '+json.dumps(marker)+' -->',None)]}
+        thread={'id':'t','path':'a.py','isResolved':False,'comments':[comment(1,'octo-reviewer','**Important** R1-F1 - finding',{'databaseId':101}),comment(2,'alice','<!-- cr-received-disposition:v1 '+json.dumps(marker)+' -->',None)]}
         fake={'id':88,'user':{'login':'mallory'},'body':'<!-- claude-review summary -->'}
         state,_=self.run_summary({'reviews':[review], 'threads':[thread], 'comments':[fake]},repeat=True)
         self.assertEqual(len(state['comments']),2)
@@ -2688,7 +2688,7 @@ class SummaryRunTest(unittest.TestCase):
         self.assertEqual(summary_usage(state['comments'][1]['body'],'Total','Run time'),'0 min 20 sec')
 
     def test_paginated_reviews_and_unknown_duration(self):
-        reviews=[{'id':n,'user':{'login':'so-upstars'},'body':'legacy'} for n in range(1,102)]
+        reviews=[{'id':n,'user':{'login':'octo-reviewer'},'body':'legacy'} for n in range(1,102)]
         state,trace=self.run_summary({'reviews':reviews})
         self.assertEqual(sum(row['Review'].isdigit() for row in summary_table(state['comments'][0]['body'],'Review')),101)
         self.assertEqual(summary_usage(state['comments'][0]['body'],'Total','Run time'),'unknown')
@@ -2709,7 +2709,7 @@ class SummaryRunTest(unittest.TestCase):
         def marker(disposition):
             return '<!-- cr-received-disposition:v1 '+json.dumps({'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':'a'*40,'origin_review_id':101,'original_id':'R1-F1','path':'a.py','disposition':disposition,'reason':'reason','owner':None})+' -->'
         def c(i,body,stamp,author='alice',review=None): return {'databaseId':i,'author':{'login':author},'authorAssociation':'MEMBER','body':body,'updatedAt':stamp,'pullRequestReview':review}
-        thread={'id':'t','path':'a.py','isResolved':False,'comments':[c(1,'**Important** R1-F1 - finding','2026-10-30T00:00:00Z','so-upstars',{'databaseId':101}),c(2,marker('REJECT'),'2026-10-30T00:00:01Z'),c(3,marker('ACCEPT'),'2026-10-30T00:00:02Z')]}
+        thread={'id':'t','path':'a.py','isResolved':False,'comments':[c(1,'**Important** R1-F1 - finding','2026-10-30T00:00:00Z','octo-reviewer',{'databaseId':101}),c(2,marker('REJECT'),'2026-10-30T00:00:01Z'),c(3,marker('ACCEPT'),'2026-10-30T00:00:02Z')]}
         state,_=self.run_summary({'reviews':[review],'threads':[thread]})
         self.assertEqual(self.counts('Rejected'),'0')
 
@@ -2719,10 +2719,10 @@ class SummaryRunTest(unittest.TestCase):
         finding=d['findings'][0]
         prev={**finding,'status':'NOT_ADDRESSED','defer_decision':'DECLINED','reason':'still required','owner':None}
         d.update(head_sha='b'*40,review_source_id=202,published_review_id=202,findings=[],previous_findings=[prev],duration_seconds=40,run_id=1040)
-        carry={'id':202,'user':{'login':'so-upstars'},'commit_id':'b'*40,'submitted_at':'2026-10-30T00:00:02Z','body':'<!-- claude-review-ledger:v1 '+json.dumps(d)+' -->'}
+        carry={'id':202,'user':{'login':'octo-reviewer'},'commit_id':'b'*40,'submitted_at':'2026-10-30T00:00:02Z','body':'<!-- claude-review-ledger:v1 '+json.dumps(d)+' -->'}
         marker={'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':'a'*40,'origin_review_id':101,'original_id':'R1-F1','path':'a.py','disposition':'REJECT','reason':'no defect','owner':None}
         def c(i,author,body,review): return {'databaseId':i,'author':{'login':author},'authorAssociation':'MEMBER','body':body,'updatedAt':'2026-10-30T00:00:00Z','pullRequestReview':review}
-        thread={'id':'t','path':'a.py','isResolved':False,'comments':[c(1,'so-upstars','**Important** R1-F1 - finding',{'databaseId':101}),c(2,'alice','<!-- cr-received-disposition:v1 '+json.dumps(marker)+' -->',None)]}
+        thread={'id':'t','path':'a.py','isResolved':False,'comments':[c(1,'octo-reviewer','**Important** R1-F1 - finding',{'databaseId':101}),c(2,'alice','<!-- cr-received-disposition:v1 '+json.dumps(marker)+' -->',None)]}
         state,_=self.run_summary({'reviews':[origin,carry],'threads':[thread]})
         body=state['comments'][0]['body']
         self.assertEqual(sum(int(self.counts(k).split()[0]) for k in ('Critical','Important','Minor')),1)
@@ -2737,12 +2737,12 @@ class SummaryRunTest(unittest.TestCase):
         prev={**finding,'status':'NOT_ADDRESSED','defer_decision':'ACCEPTED','reason':'Later','owner':'alice'}
         progress={'origin_review_id':101,'original_id':'R1-F1','path':'a.py','issue':{'state':'SUCCEEDED','number':57,'url':'https://github.com/owner/repo/issues/57'},'reply':{'state':'SUCCEEDED','comment_id':3},'resolve':{'state':'SUCCEEDED','thread_id':'t'},'error':None}
         d.update(head_sha='b'*40,review_source_id=202,published_review_id=202,findings=[],previous_findings=[prev],action_progress=[progress])
-        carry={'id':202,'user':{'login':'so-upstars'},'commit_id':'b'*40,'submitted_at':'2026-10-30T00:00:02Z','body':'<!-- claude-review-ledger:v1 '+json.dumps(d)+' -->'}
+        carry={'id':202,'user':{'login':'octo-reviewer'},'commit_id':'b'*40,'submitted_at':'2026-10-30T00:00:02Z','body':'<!-- claude-review-ledger:v1 '+json.dumps(d)+' -->'}
         payload={'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':'b'*40,'origin_review_id':101,'original_id':'R1-F1','path':'a.py','disposition':'DEFER','reason':'Later','owner':'alice'}
         deferred='<!-- claude-review-deferred:v1 '+json.dumps({k:payload[k] for k in ('repository','pr_number','origin_review_id','original_id','path')},separators=(',',':'))+' -->'
         def c(i,author,body,review): return {'databaseId':i,'author':{'login':author},'authorAssociation':'MEMBER','body':body,'updatedAt':'2026-10-30T00:00:00Z','pullRequestReview':review}
-        thread={'id':'t','path':'a.py','isResolved':True,'comments':[c(1,'so-upstars','**Important** R1-F1 - finding',{'databaseId':101}),c(2,'alice','<!-- cr-received-disposition:v1 '+json.dumps(payload)+' -->',None),c(3,'so-upstars','https://github.com/owner/repo/issues/57\n'+deferred,None)]}
-        issue={'number':57,'state':'open','user':{'login':'so-upstars'},'html_url':'https://github.com/owner/repo/issues/57','body':'R1-F1 Important #discussion_r1 alice Later\n'+deferred}
+        thread={'id':'t','path':'a.py','isResolved':True,'comments':[c(1,'octo-reviewer','**Important** R1-F1 - finding',{'databaseId':101}),c(2,'alice','<!-- cr-received-disposition:v1 '+json.dumps(payload)+' -->',None),c(3,'octo-reviewer','https://github.com/owner/repo/issues/57\n'+deferred,None)]}
+        issue={'number':57,'state':'open','user':{'login':'octo-reviewer'},'html_url':'https://github.com/owner/repo/issues/57','body':'R1-F1 Important #discussion_r1 alice Later\n'+deferred}
         d['disposition_events']=[{'origin_review_id':101,'original_id':'R1-F1','path':'a.py',
             'disposition':'DEFER','reason':'Later','source_comment_id':2,'source_author':'alice',
             'source_updated_at':'2026-10-30T00:00:00Z'}]
@@ -2818,7 +2818,7 @@ class SummaryRunTest(unittest.TestCase):
         review=self.review()
         marker={'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':'a'*40,'origin_review_id':101,'original_id':'R1-F1','path':'a.py','disposition':'REJECT','reason':'invalid','owner':None}
         def c(i,author,body,review=None): return {'databaseId':i,'author':{'login':author},'authorAssociation':'MEMBER','body':body,'updatedAt':'2026-10-30T00:00:00Z','pullRequestReview':review}
-        comments=[c(1,'so-upstars','**Important** R1-F1 - finding',{'databaseId':101})]+[c(i,'alice','unstructured') for i in range(2,101)]+[c(101,'alice','<!-- cr-received-disposition:v1 '+json.dumps(marker)+' -->')]
+        comments=[c(1,'octo-reviewer','**Important** R1-F1 - finding',{'databaseId':101})]+[c(i,'alice','unstructured') for i in range(2,101)]+[c(101,'alice','<!-- cr-received-disposition:v1 '+json.dumps(marker)+' -->')]
         threads=[{'id':'other'+str(i),'path':'other','isResolved':False,'comments':[]} for i in range(100)]
         threads.append({'id':'target','path':'a.py','isResolved':False,'comments':comments})
         state,trace=self.run_summary({'reviews':[review],'threads':threads})
@@ -2829,13 +2829,13 @@ class SummaryRunTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); os.symlink(ROOT/'tests/fixtures/shared-auto-reviewer/gh_summary',root/'gh')
             (root/'state.json').write_text(json.dumps({'merged':False,'reviews':[self.review()]}))
-            env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'],'FIXTURE_DIR':str(root),'REPO':'owner/repo','NUMBER':'42','REVIEWER':'so-upstars','GH_TOKEN':'token'}
+            env={**os.environ,'PATH':str(root)+os.pathsep+os.environ['PATH'],'FIXTURE_DIR':str(root),'REPO':'owner/repo','NUMBER':'42','REVIEWER':'octo-reviewer','GH_TOKEN':'token'}
             result=subprocess.run(['bash','-eo','pipefail','-c',step('Gather merged review summary')],cwd=root,env=env,capture_output=True,text=True)
             self.assertNotEqual(result.returncode,0)
             self.assertFalse((root/'summary.txt').exists())
             trace=[json.loads(x) for x in (root/'trace.jsonl').read_text().splitlines()]
             self.assertTrue(all(x['method']=='GET' for x in trace))
-        existing={'id':7,'user':{'login':'so-upstars'},'body':'<!-- claude-review summary -->\nold'}
+        existing={'id':7,'user':{'login':'octo-reviewer'},'body':'<!-- claude-review summary -->\nold'}
         state,trace=self.run_summary({'reviews':[self.review()],'comments':[existing]})
         self.assertEqual(len(state['comments']),1)
         self.assertEqual(summary_usage(state['comments'][0]['body'],'Total','Run time'),'0 min 20 sec')
@@ -2845,7 +2845,7 @@ class SummaryRunTest(unittest.TestCase):
         review=self.review()
         marker={'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':'a'*40,'origin_review_id':101,'original_id':'R1-F1','path':'a.py','disposition':'REJECT','reason':'fake','owner':None}
         def c(i,author,body,association,review=None): return {'databaseId':i,'author':{'login':author},'authorAssociation':association,'body':body,'updatedAt':'2026-10-30T00:00:00Z','pullRequestReview':review}
-        thread={'id':'t','path':'a.py','isResolved':False,'comments':[c(1,'so-upstars','**Important** R1-F1 - finding','MEMBER',{'databaseId':101}),c(2,'mallory','<!-- cr-received-disposition:v1 '+json.dumps(marker)+' -->','NONE')]}
+        thread={'id':'t','path':'a.py','isResolved':False,'comments':[c(1,'octo-reviewer','**Important** R1-F1 - finding','MEMBER',{'databaseId':101}),c(2,'mallory','<!-- cr-received-disposition:v1 '+json.dumps(marker)+' -->','NONE')]}
         state,_=self.run_summary({'reviews':[review],'threads':[thread]})
         self.assertEqual(self.counts('Rejected'),'0 + unknown')
 
@@ -2857,9 +2857,9 @@ class SummaryRunTest(unittest.TestCase):
             n=202+index; sha=chr(ord('b')+index)*40
             previous={**finding,'status':status,'defer_decision':'NONE','reason':'evidence','owner':None}
             data={**d,'head_sha':sha,'review_source_id':n,'published_review_id':n,'findings':[], 'previous_findings':[previous]}
-            reviews.append({'id':n,'user':{'login':'so-upstars'},'commit_id':sha,'submitted_at':f'2026-10-30T00:00:0{index+2}Z','body':'<!-- claude-review-ledger:v1 '+json.dumps(data)+' -->'})
+            reviews.append({'id':n,'user':{'login':'octo-reviewer'},'commit_id':sha,'submitted_at':f'2026-10-30T00:00:0{index+2}Z','body':'<!-- claude-review-ledger:v1 '+json.dumps(data)+' -->'})
         def c(i,author,body,review=None): return {'databaseId':i,'author':{'login':author},'authorAssociation':'MEMBER','body':body,'updatedAt':'2026-10-30T00:00:01Z','pullRequestReview':review}
-        comments=[c(1,'so-upstars','**Important** R1-F1 - finding',{'databaseId':101})]
+        comments=[c(1,'octo-reviewer','**Important** R1-F1 - finding',{'databaseId':101})]
         if disposition:
             marker={'schema_version':1,'repository':'owner/repo','pr_number':42,'head_sha':marker_head,'origin_review_id':101,'original_id':'R1-F1','path':'a.py','disposition':disposition,'reason':'evidence','owner':None}
             comments.append(c(2,'alice','<!-- cr-received-disposition:v1 '+json.dumps(marker)+' -->'))
